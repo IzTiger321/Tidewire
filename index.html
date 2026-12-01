@@ -1052,6 +1052,35 @@ function renderShell() {
   if (legal[S.page]) document.getElementById('pvbody').innerHTML = legal[S.page]();
 }
 
+function renderReader() {
+  const root = document.getElementById('reader');
+  if (root) { root.dataset.key = 'none'; root.innerHTML = ''; }
+}
+
+function render() {
+  const app = document.getElementById('app');
+  applyPrefs();
+  app.classList.toggle('side-open', S.sbOpen);
+  if ((S.storyUrl || S.nrId) && !S.gq) {
+    app.classList.remove('reader-open');
+    app.classList.add('story-mode');
+    if (S.storyUrl) renderStoryFull(); else renderNrFull();
+    renderTop(); renderSide(); renderFilterPop(); renderPanel();
+    return;
+  }
+  app.classList.remove('story-mode');
+  app.classList.remove('reader-open');
+  renderShell();
+  renderTop();
+  renderSide();
+  renderFilterPop();
+  if (!S.gq && (S.page === 'news' || S.page === 'outlet' || S.page === 'newsroom')) renderList();
+  if (S.gq) renderSearch();
+  if (!S.gq && S.page === 'outlet') renderOutletHead();
+  renderReader();
+  renderPanel();
+}
+
 function gateModal() {
   S.gate = true;
   modal(`<div class='mcard'>
