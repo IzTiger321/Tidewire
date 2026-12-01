@@ -1,0 +1,30 @@
+# .gitignore
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+.next/
+.vercel/
+
+# Secrets and local environment: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.json
+
+# Android signing and build (APK release)
+*.jks
+*.keystore
+keystore.properties
+android/app/build/
+android/.gradle/
+android/local.properties
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
