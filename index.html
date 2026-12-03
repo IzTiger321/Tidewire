@@ -105,7 +105,7 @@ h1,h2,h3{font-family:var(--ui);font-weight:600}
 .nr{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px;max-width:820px;margin-left:auto;margin-right:auto;width:100%}
 .nr-text{font-size:1.1rem;line-height:1.55;margin:0 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}
 .nr-date{font-weight:600;color:var(--accent);margin-right:4px}
-.nr-media{display:block;width:100%;max-height:520px;object-fit:contain;border-radius:12px;margin:8px 0;background:var(--surface-2)}
+.nr-media{display:block;width:auto;max-width:100%;height:auto;max-height:min(42vh,340px);margin:8px auto;object-fit:contain;border-radius:12px;background:var(--surface-2)}
 .nr-link{display:block;overflow-wrap:anywhere;font-size:.92rem;margin:6px 0}
 .nr-source{font-size:.92rem;color:var(--muted);margin:10px 0 4px;overflow-wrap:anywhere;border-top:1px solid var(--line);padding-top:8px}
 .nr-acts{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
@@ -519,6 +519,8 @@ function newsList() {
   const list = base.filter(a => {
     const o = oOf(a);
     if (onOutlet && a.src !== S.outlet) return false;
+    if (!onOutlet && blockedOutlets().indexOf(a.src) >= 0) return false;
+    if (!onOutlet && blockedTopics().indexOf(o.topic) >= 0) return false;
     if (!onOutlet && S.filt.topic && o.topic !== S.filt.topic) return false;
     if (!onOutlet && S.filt.region && o.region !== S.filt.region) return false;
     if (win && (!a.time || now - a.time > win)) return false;
@@ -874,7 +876,7 @@ function newsroomComposerHtml() {
 function listHtml() {
   if (S.page === 'newsroom') {
     if (!S.nrLoaded) return `<div class='skel'></div><div class='skel'></div>`;
-    const shown = S.newsroom.slice(0, S.limit);
+    const shown = S.newsroom.filter(p => blockedCreators().indexOf(p.author_id) < 0).slice(0, S.limit);
     const more = S.newsroom.length > S.limit ? `<div class='more'><button class='btn' data-act='more'>Load more (${S.newsroom.length - S.limit} left)</button></div>` : '';
     const newBtn = isNewsroomAuthor() ? `<div class='row-end' style='justify-content:flex-start;margin:0 0 10px'><button class='btn primary' data-act='go' data-to='#compose'>${ic('pen')}New post</button></div>` : '';
     return newBtn + (shown.map(p => nrCard(p, false)).join('') || empty('No reports yet.', 'inbox')) + more;
@@ -1121,11 +1123,34 @@ function renderSettingsBody() {
       <label class='toggle'><span>Show my comments on my profile</span><input type='checkbox' data-act='toggle-visibility' data-key='show_comments' ${S.profile && S.profile.preferences && S.profile.preferences.show_comments ? 'checked' : ''}></label>
       <label class='toggle'><span>Show my bookmarks on my profile</span><input type='checkbox' data-act='toggle-show-saved' ${S.prefs.showSaved ? 'checked' : ''}></label>
     </section>
+    ${notifPrefsHtml()}
+    ${newsBlockHtml()}
     ${dataGroupHtml()}
     <section class='sgroup'><h2>Devices</h2><div id='devices'>${devicesHtml()}</div></section>
     <section class='sgroup'><h2>Appearance</h2><div id='prefs'>${prefsHtml()}</div></section>
     ${aboutHtml()}`;
 }
+function notifPrefsHtml() {
+  const labels = { like: 'Likes', comment: 'Comments', reply: 'Replies', follow: 'New followers', new_post: 'New posts from people you follow', bookmark: 'Bookmarks', repost: 'Reposts', quote: 'Quotes' };
+  return `<section class='sgroup'><h2>Notification types</h2>
+    <p class='muted small' style='margin:0 0 8px'>Turn off any type you don't want to see.</p>
+    ${Object.keys(labels).map(k => `<label class='toggle'><span>${esc(labels[k])}</span><input type='checkbox' data-act='notif-toggle' data-kind='${k}' ${notifOn(k) ? 'checked' : ''}></label>`).join('')}
+  </section>`;
+}
+
+function newsBlockHtml() {
+  const creators = Object.values(S.nrAuthors || {}).filter(a => a && a.verified);
+  const outlets = OUTLETS.map(o => `<label class='toggle'><span>${esc(o.name)}</span><input type='checkbox' data-act='block-outlet' data-key='${esc(o.id)}' ${blockedOutlets().indexOf(o.id) >= 0 ? 'checked' : ''}></label>`).join('');
+  const topics = TOPICS.map(([k, l]) => `<label class='toggle'><span>${esc(l)}</span><input type='checkbox' data-act='block-topic' data-key='${k}' ${blockedTopics().indexOf(k) >= 0 ? 'checked' : ''}></label>`).join('');
+  const people = creators.length ? creators.map(a => `<label class='toggle'><span>${esc(a.display_name || a.handle)} <span class='muted small'>@${esc(a.handle)}</span></span><input type='checkbox' data-act='block-creator' data-key='${esc(a.id)}' ${blockedCreators().indexOf(a.id) >= 0 ? 'checked' : ''}></label>`).join('') : `<p class='muted small'>No creators to block yet.</p>`;
+  return `<section class='sgroup'><h2>News blocking</h2>
+    <p class='muted small' style='margin:0 0 8px'>Hide news by type, by outlet, or hide a creator's Newsroom posts.</p>
+    <h2 class='sub'>Types of news</h2>${topics}
+    <h2 class='sub'>Outlets</h2><details><summary class='link' style='cursor:pointer'>Choose outlets to hide</summary>${outlets}</details>
+    <h2 class='sub'>Creators</h2>${people}
+  </section>`;
+}
+
 function devicesHtml() {
   if (!S.devices.length) return `<p class='muted small'>No devices yet.</p>`;
   return S.devices.map(d => `<div class='dev'>
@@ -1700,7 +1725,7 @@ async function loadNotifications() {
   const { data } = await SB.from('notifications').select('id,kind,actor_id,post_id,read_at,created_at').eq('recipient_id', S.user.id).order('created_at', { ascending: false }).limit(100);
   S.notifs = data || [];
   S.notifActors = await profilesFor(S.notifs.map(n => n.actor_id).filter(Boolean));
-  S.unread = S.notifs.filter(n => !n.read_at).length;
+  S.unread = S.notifs.filter(n => !n.read_at && notifOn(n.kind)).length;
   renderSide();
   if (S.page === 'notifications') renderNotifications();
 }
@@ -1713,6 +1738,29 @@ async function markNotifsRead() {
   S.unread = 0;
   renderSide();
   if (S.page === 'notifications') renderNotifications();
+}
+
+function prefGet(key, d) {
+  const p = (S.profile && S.profile.preferences) || {};
+  return p[key] === undefined ? d : p[key];
+}
+function notifOn(kind) { return prefGet('notif', {})[kind] !== false; }
+function blockedOutlets() { return prefGet('blocked_outlets', []); }
+function blockedTopics() { return prefGet('blocked_topics', []); }
+function blockedCreators() { return prefGet('blocked_creators', []); }
+
+async function setPref(key, value) {
+  if (!S.user) return openAuth();
+  const pref = Object.assign({}, (S.profile && S.profile.preferences) || {}, { [key]: value });
+  const { error } = await SB.from('profiles').update({ preferences: pref }).eq('id', S.user.id);
+  if (error) return toast(error.message);
+  S.profile = Object.assign({}, S.profile, { preferences: pref });
+}
+
+async function toggleList(key, val, on) {
+  const list = prefGet(key, []).slice();
+  const next = on ? [...new Set([...list, val])] : list.filter(x => x !== val);
+  await setPref(key, next);
 }
 
 function notifHtml(n) {
@@ -1731,8 +1779,9 @@ function renderNotifications() {
   const el = document.getElementById('nbody');
   if (!el) return;
   if (!S.user) { el.innerHTML = empty('Sign in to see notifications.', 'user'); return; }
-  if (!S.notifs.length) { el.innerHTML = empty('No notifications yet.', 'inbox'); return; }
-  el.innerHTML = `<div class='list'>${S.notifs.map(notifHtml).join('')}</div>`;
+  const shown = S.notifs.filter(n => notifOn(n.kind));
+  if (!shown.length) { el.innerHTML = empty('No notifications yet.', 'inbox'); return; }
+  el.innerHTML = `<div class='list'>${shown.map(notifHtml).join('')}</div>`;
 }
 
 async function loadAccount() {
@@ -1943,6 +1992,16 @@ async function act(el) {
       toast(el.checked ? 'Shown on your profile' : 'Private');
       break;
     }
+    case 'notif-toggle': {
+      const cur = Object.assign({}, prefGet('notif', {}));
+      cur[el.dataset.kind] = el.checked;
+      await setPref('notif', cur);
+      renderSide();
+      break;
+    }
+    case 'block-topic': await toggleList('blocked_topics', el.dataset.key, el.checked); break;
+    case 'block-outlet': await toggleList('blocked_outlets', el.dataset.key, el.checked); break;
+    case 'block-creator': await toggleList('blocked_creators', el.dataset.key, el.checked); break;
     case 'toggle-show-saved': await savePrefs({ showSaved: el.checked }); toast(el.checked ? 'Bookmarks are visible on your profile' : 'Bookmarks are private'); break;
     case 'set-consent': await setConsent(el.dataset.kind, el.checked); break;
     case 'export-data': await exportData(); break;
