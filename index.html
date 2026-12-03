@@ -380,7 +380,7 @@ const LS = {
 const S = {
   user: null, identities: [], profile: null, devices: [], deviceId: '', feedInfo: null,
   articles: [], failed: 0, loading: true, extra: {},
-  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null,
+  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [],
   page: 'news', arg: '', storyUrl: '', nrId: '', lastPage: 'news', outlet: null, profileId: null, prof: null, profTab: 'liked',
   limit: PAGE_SIZE, sel: null, cp: null, social: null, draft: '', replyTo: null, rdraft: '', full: {},
   gq: '', gres: null, fpop: false, sbOpen: false, posting: false, nrDraft: { body: '', media: '', src: '', name: '', kind: 'original', ref: '' },
@@ -429,6 +429,8 @@ const P = {
   pin: '<path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3H7l3-3-1-6z"/>',
   repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
   quote: '<path d="M7 17h3l2-4V7H6v6h3z"/><path d="M14 17h3l2-4V7h-6v6h3z"/>',
+  up: '<path d="m18 15-6-6-6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
   more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   eyeOff: '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'
@@ -811,7 +813,7 @@ function prepCompose(arg) {
   const parts = String(arg || '').split('/');
   const mode = parts[0];
   const id = parts[1] || '';
-  S.nrEdit = null; S.nrEditKind = null; S.nrQuote = null;
+  S.nrEdit = null; S.nrEditKind = null; S.nrQuote = null; S.nrMedia = [];
   S.nrDraft = { body: '', media: '', src: '', name: '', kind: 'original', ref: '' };
   if (mode === 'quote' && id) {
     const src = S.newsroom.find(x => x.id === id);
@@ -821,10 +823,26 @@ function prepCompose(arg) {
   if (mode === 'edit' && id) {
     const p = S.newsroom.find(x => x.id === id);
     if (p) {
-      S.nrEdit = id; S.nrEditKind = p.kind || 'original';
-      S.nrDraft = { body: p.body || '', media: (p.media_urls || []).join('\n'), src: '', name: '', kind: p.kind || 'original', ref: '' };
+      S.nrEdit = id; S.nrEditKind = p.kind || 'original'; S.nrMedia = (p.media_urls || []).slice();
+      S.nrDraft = { body: p.body || '', media: '', src: '', name: '', kind: p.kind || 'original', ref: '' };
     }
   }
+}
+
+function mediaListHtml() {
+  const list = S.nrMedia || [];
+  if (!list.length) return `<p class='muted small' style='margin:4px 0 0'>No media yet.</p>`;
+  return list.map((u, i) => `<div class='idrow'>
+      <span class='grow' title='${esc(u)}'>${i + 1}. ${esc(u)}</span>
+      <button class='ib' data-act='nr-media-up' data-i='${i}' aria-label='Move up' title='Move up' ${i === 0 ? 'disabled' : ''}>${ic('up')}</button>
+      <button class='ib' data-act='nr-media-down' data-i='${i}' aria-label='Move down' title='Move down' ${i === list.length - 1 ? 'disabled' : ''}>${ic('down')}</button>
+      <button class='ib' data-act='nr-media-remove' data-i='${i}' aria-label='Remove media' title='Remove media'>${ic('x')}</button>
+    </div>`).join('');
+}
+
+function redrawCompose() {
+  const c = document.getElementById('cpage');
+  if (c) c.innerHTML = composePageHtml();
 }
 
 function newsroomComposerHtml() {
@@ -844,8 +862,9 @@ function newsroomComposerHtml() {
     ${quoteHtml}
     <textarea id='nrbody' maxlength='2000' placeholder='${q ? 'Add your commentary' : 'Write a report'}' aria-label='Post text'>${esc(d.body)}</textarea>
     <div class='fields'>
-      <label class='field' style='margin:0'><span>Media links, one per line (optional)</span><textarea id='nrmedia' placeholder='https://...' style='min-height:60px'>${esc(d.media)}</textarea></label>
-      <label class='field' style='margin:0'><span>Upload image or video (optional, up to 100 MB)</span><input id='nrfile' type='file' accept='image/*,video/*'></label>
+      <div class='field' style='margin:0'><span>Media (${S.nrMedia.length}) - order shown is order posted</span>${mediaListHtml()}</div>
+      <div style='display:flex;gap:8px'><input id='nrmediaAdd' class='inp' placeholder='Paste image or video link (https://...)' style='flex:1;min-width:0'><button class='btn' data-act='nr-media-add'>Add link</button></div>
+      <label class='field' style='margin:0'><span>Upload image or video (up to 100 MB)</span><input id='nrfile' type='file' accept='image/*,video/*'></label>
     </div>
     <div class='bar'><span class='count'>${d.body.length}/2000 · Ctrl+Enter to send</span><button class='btn primary' data-act='nr-post' aria-label='${btn}' title='${btn}'>${ic('send')}<span>${btn}</span></button></div>
   </section>`;
@@ -1634,7 +1653,7 @@ async function submitNewsroomPost() {
   if (!S.user || !isNewsroomAuthor()) return toast('Only creators can post here.');
   if (S.posting) return;
   const body = (document.getElementById('nrbody').value || '').trim();
-  const mediaRaw = (document.getElementById('nrmedia').value || '').split('\n').map(s => s.trim()).filter(Boolean);
+  const mediaRaw = (S.nrMedia || []).slice();
   if (body.length > 2000) return toast('Text is over 2000 characters.');
   for (const u of mediaRaw) { if (u.indexOf('https://') !== 0) return toast('Media links must start with https://'); }
   S.posting = true;
@@ -1789,6 +1808,18 @@ async function act(el) {
     case 'nr-open': location.hash = nrHash(id); break;
     case 'nr-repost': await repostPost(id); break;
     case 'nr-quote': location.hash = '#compose/quote/' + id; break;
+    case 'nr-media-add': {
+      const inp = document.getElementById('nrmediaAdd');
+      const v = inp ? (inp.value || '').trim() : '';
+      if (v.indexOf('https://') !== 0) return toast('Media link must start with https://');
+      S.nrMedia.push(v);
+      redrawCompose();
+      toast('Media added');
+      break;
+    }
+    case 'nr-media-up': { const i = Number(el.dataset.i); if (i > 0) { [S.nrMedia[i - 1], S.nrMedia[i]] = [S.nrMedia[i], S.nrMedia[i - 1]]; redrawCompose(); } break; }
+    case 'nr-media-down': { const i = Number(el.dataset.i); if (i < S.nrMedia.length - 1) { [S.nrMedia[i], S.nrMedia[i + 1]] = [S.nrMedia[i + 1], S.nrMedia[i]]; redrawCompose(); } break; }
+    case 'nr-media-remove': { S.nrMedia.splice(Number(el.dataset.i), 1); redrawCompose(); break; }
     case 'nr-cancel-quote': S.nrQuote = null; break;
     case 'nr-post': await submitNewsroomPost(); break;
     case 'follow-outlet': await toggleOutlet(id); break;
@@ -1982,9 +2013,8 @@ document.addEventListener('change', async e => {
       if (f.size > 100 * 1024 * 1024) throw new Error('File is over 100 MB.');
       toast('Uploading media');
       const url = await uploadMediaToLink(f);
-      const ta = document.getElementById('nrmedia');
-      S.nrDraft.media = (ta && ta.value.trim() ? ta.value.trim() + '\n' : '') + url;
-      if (ta) ta.value = S.nrDraft.media;
+      S.nrMedia.push(url);
+      redrawCompose();
       toast('Media added');
     } catch (err) { toast(err.message || 'Upload failed'); }
     return;
@@ -2018,7 +2048,6 @@ document.addEventListener('input', e => {
   if (t.id === 'cbody') S.draft = t.value;
   if (t.id === 'rbody') S.rdraft = t.value;
   if (t.id === 'nrbody') { S.nrDraft.body = t.value; const c = t.parentElement.querySelector('.count'); if (c) c.textContent = t.value.length + '/2000 \u00b7 Ctrl+Enter to post'; }
-  if (t.id === 'nrmedia') S.nrDraft.media = t.value;
   if (t.id === 'gq') { S.gq = t.value.trim(); S.gres = null; render(); }
 });
 
