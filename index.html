@@ -563,7 +563,7 @@ function refHtml(p) {
 function linkify(text) {
   return esc(text || '').replace(/https?:\/\/[^\s<]+/g, m => {
     const t = m.match(/^(.*?)([.,;:!?)\]]*)$/);
-    return `<a href='${t[1]}' target='_blank' rel='noopener noreferrer'>link</a>${t[2]}`;
+    return `<a href='${t[1]}' target='_blank' rel='noopener noreferrer'>${t[1]}</a>${t[2]}`;
   });
 }
 
