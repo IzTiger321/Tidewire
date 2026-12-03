@@ -1054,7 +1054,20 @@ function renderSettingsBody() {
         <div class='row-end'><button class='btn primary' type='submit'>Save</button></div>
       </form>
     </section>
-    <section class='sgroup'><h2>Email</h2><p class='muted small' style='margin:0 0 10px'>Current: ${esc(S.user.email || '')}</p><label class='field'><span>New email</span><input id='newEmail' type='email' autocomplete='email'></label><div class='row-end'><button class='btn primary' data-act='save-email'>Update email</button></div><p class='muted small' style='margin:8px 0 0'>We send a confirmation link to the new address.</p></section>
+    <section class='sgroup'><h2>Email</h2>
+      <p class='muted small' style='margin:0 0 10px'>Current: ${esc(S.user.email || '')}. One email per account.</p>
+      <label class='field'><span>New email</span><input id='newEmail' type='email' autocomplete='email'></label>
+      <label class='field'><span>Current password</span><input id='curPassEmail' type='password' autocomplete='current-password'></label>
+      <div class='row-end'><button class='btn primary' data-act='save-email'>Change email</button></div>
+      <p class='muted small' style='margin:8px 0 0'>We send a confirmation link to the new address.</p>
+    </section>
+    <section class='sgroup'><h2>Password</h2>
+      <label class='field'><span>Current password</span><input id='curPass' type='password' autocomplete='current-password'></label>
+      <label class='field'><span>New password (at least 8 characters)</span><input id='newPass' type='password' minlength='8' autocomplete='new-password'></label>
+      <label class='field'><span>Repeat new password</span><input id='newPass2' type='password' minlength='8' autocomplete='new-password'></label>
+      <div class='row-end'><button class='btn primary' data-act='save-password'>Change password</button><button class='btn' data-act='gen-recovery'>Generate recovery code</button></div>
+      <p class='muted small' style='margin:8px 0 0'>Generate a recovery code now. You need it with your email if you forget your password.</p>
+    </section>
     <section class='sgroup'><h2>Sign-in methods</h2>${identityRows()}</section>
     <section class='sgroup'><h2>Session</h2><button class='btn' data-act='sign-out'>${ic('logout')}Log out</button></section>
     <section class='sgroup'><h2>Privacy</h2>
@@ -1245,6 +1258,7 @@ function openAuth() {
           <button type='button' data-act='auth-peek' aria-label='Show password' title='Show password' style='position:absolute;right:4px;top:50%;transform:translateY(-50%);height:32px;width:36px;border:0;background:none;color:var(--muted);display:grid;place-items:center;padding:0'>${ic('eye')}</button>
         </span>
       </label>
+      ${login ? `<p class='muted small' style='margin:6px 0 10px'><button type='button' class='link' data-act='auth-forgot'>Forgot password?</button></p>` : ''}
       <div class='row-end'>
         <button type='button' class='btn' data-act='auth-mode'>${login ? 'Create an account' : 'I have an account'}</button>
         <button type='submit' class='btn primary'>${login ? 'Sign in' : 'Create account'}</button>
@@ -1252,6 +1266,66 @@ function openAuth() {
     </form>
     <div class='row-end'><button type='button' class='btn' data-act='close-modal'>Cancel</button></div>
   </div>`);
+}
+
+function openSetPassword() {
+  modal(`<div class='mcard'>
+    <h2>Set a new password</h2>
+    <p class='muted small' style='margin:0 0 14px'>Choose a new password of at least 8 characters.</p>
+    <form id='setPassForm' autocomplete='on'>
+      <label class='field'><span>New password</span><input id='newPassA' name='password' type='password' minlength='8' autocomplete='new-password' required></label>
+      <label class='field'><span>Repeat new password</span><input id='newPassB' name='password-confirm' type='password' minlength='8' autocomplete='new-password' required></label>
+      <div class='row-end'><button type='button' class='btn primary' data-act='set-password'>Save password</button></div>
+    </form>
+  </div>`);
+}
+
+function openRecovery() {
+  const pre = (document.getElementById('authEmail') || { value: '' }).value.trim();
+  modal(`<div class='mcard'>
+    <h2>Reset password</h2>
+    <p class='muted small' style='margin:0 0 14px'>Enter your email, the recovery code you saved in Settings, and a new password. No email is sent.</p>
+    <form id='recoverForm' autocomplete='on'>
+      <label class='field'><span>Email</span><input id='recEmail' type='email' autocomplete='username' value='${esc(pre)}' required></label>
+      <label class='field'><span>Recovery code (four words)</span><input id='recCode' type='text' autocomplete='one-time-code' placeholder='pine-car-earth-yarn' required></label>
+      <label class='field'><span>New password (at least 8 characters)</span><input id='recPass' type='password' minlength='8' autocomplete='new-password' required></label>
+      <div class='row-end'><button type='button' class='btn' data-act='close-modal'>Cancel</button><button type='button' class='btn primary' data-act='recover-submit'>Reset password</button></div>
+    </form>
+  </div>`);
+}
+
+async function recoverSubmit() {
+  const email = (document.getElementById('recEmail').value || '').trim();
+  const code = (document.getElementById('recCode').value || '').trim();
+  const password = document.getElementById('recPass').value || '';
+  const r = await fetch('/api/reset-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, code, password }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) return toast(j.error || 'Password reset failed. Try again.');
+  closeModal();
+  toast('Password reset. Sign in with your new password.');
+}
+
+async function generateRecoveryCode() {
+  if (!S.user) return openAuth();
+  const { data, error } = await SB.rpc('create_recovery_code');
+  if (error) return toast(error.message);
+  modal(`<div class='mcard'>
+    <h2>Recovery code</h2>
+    <p class='muted small' style='margin:0 0 12px'>Save these four words somewhere safe, for example pine-car-earth-yarn. They are shown only once, and a new code replaces any earlier one. You need them with your email to reset your password.</p>
+    <p style='font-size:1.4rem;letter-spacing:.06em;font-weight:700;margin:12px 0;word-break:break-all'>${esc(data)}</p>
+    <div class='row-end'><button class='btn primary' data-act='close-modal'>I have saved it</button></div>
+  </div>`);
+}
+
+async function setNewPassword() {
+  const a = document.getElementById('newPassA').value || '';
+  const b = document.getElementById('newPassB').value || '';
+  if (a.length < 8) return toast('Password must be at least 8 characters.');
+  if (a !== b) return toast('The two passwords do not match.');
+  const { error } = await SB.auth.updateUser({ password: a });
+  if (error) return toast(error.message);
+  closeModal();
+  toast('Password saved');
 }
 
 async function authSubmit() {
@@ -1697,9 +1771,40 @@ async function act(el) {
     case 'submit-reply': await submitComment('rbody', S.replyTo); break;
     case 'del-comment': await SB.from('comments').delete().eq('id', id); if (S.cp) await loadSocial(S.cp); else if (S.nrId) await loadSocial('nr:' + S.nrId); break;
     case 'open-auth': openAuth(); break;
-    case 'save-email': { const v = (document.getElementById('newEmail') || { value: '' }).value.trim(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return toast('Enter a valid email address.'); const { error } = await SB.auth.updateUser({ email: v }); toast(error ? error.message : 'Check your new email to confirm the change'); break; }
+    case 'save-email': {
+      const v = (document.getElementById('newEmail') || { value: '' }).value.trim();
+      const pw = (document.getElementById('curPassEmail') || { value: '' }).value;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return toast('Enter a valid email address.');
+      if (!pw) return toast('Enter your current password.');
+      const check = await SB.auth.signInWithPassword({ email: S.user.email, password: pw });
+      if (check.error) return toast('Current password is wrong.');
+      const { error } = await SB.auth.updateUser({ email: v });
+      if (error) return toast(error.message);
+      document.getElementById('curPassEmail').value = '';
+      toast('Check your new email to confirm the change');
+      break;
+    }
+    case 'save-password': {
+      const cur = (document.getElementById('curPass') || { value: '' }).value;
+      const n1 = (document.getElementById('newPass') || { value: '' }).value;
+      const n2 = (document.getElementById('newPass2') || { value: '' }).value;
+      if (!cur) return toast('Enter your current password.');
+      if (n1.length < 8) return toast('New password must be at least 8 characters.');
+      if (n1 !== n2) return toast('The two new passwords do not match.');
+      const check = await SB.auth.signInWithPassword({ email: S.user.email, password: cur });
+      if (check.error) return toast('Current password is wrong.');
+      const { error } = await SB.auth.updateUser({ password: n1 });
+      if (error) return toast(error.message);
+      ['curPass', 'newPass', 'newPass2'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+      toast('Password changed');
+      break;
+    }
     case 'auth-mode': S.authMode = S.authMode === 'signup' ? 'login' : 'signup'; openAuth(); break;
     case 'auth-submit': await authSubmit(); break;
+    case 'auth-forgot': openRecovery(); break;
+    case 'recover-submit': await recoverSubmit(); break;
+    case 'gen-recovery': await generateRecoveryCode(); break;
+    case 'set-password': await setNewPassword(); break;
     case 'auth-peek': { const inp = document.getElementById('authPass'); if (inp) { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; el.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); el.setAttribute('title', show ? 'Hide password' : 'Show password'); el.innerHTML = ic(show ? 'eyeOff' : 'eye'); } break; }
     case 'oauth': await oauth(el.dataset.provider); break;
     case 'close-modal': closeModal(); break;
@@ -1944,6 +2049,7 @@ mq.addEventListener('change', () => { if (S.prefs.theme === 'system') render(); 
 
 SB.auth.onAuthStateChange((event, session) => {
   S.user = session ? session.user : null;
+  if (event === 'PASSWORD_RECOVERY') setTimeout(openSetPassword, 0);
   setTimeout(() => {
     loadAccount().then(() => {
       if (S.page === 'profile') return loadProfile(S.profileId);
