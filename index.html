@@ -380,7 +380,7 @@ const LS = {
 const S = {
   user: null, identities: [], profile: null, devices: [], deviceId: '', feedInfo: null,
   articles: [], failed: 0, loading: true, extra: {},
-  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [],
+  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [], notifs: [], notifActors: {}, unread: 0, lastFeed: 0, lastNr: 0,
   page: 'news', arg: '', storyUrl: '', nrId: '', lastPage: 'news', outlet: null, profileId: null, prof: null, profTab: 'liked',
   limit: PAGE_SIZE, sel: null, cp: null, social: null, draft: '', replyTo: null, rdraft: '', full: {},
   gq: '', gres: null, fpop: false, sbOpen: false, posting: false, nrDraft: { body: '', media: '', src: '', name: '', kind: 'original', ref: '' },
@@ -429,6 +429,7 @@ const P = {
   pin: '<path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3H7l3-3-1-6z"/>',
   repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
   quote: '<path d="M7 17h3l2-4V7H6v6h3z"/><path d="M14 17h3l2-4V7h-6v6h3z"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
   up: '<path d="m18 15-6-6-6 6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
@@ -656,7 +657,7 @@ async function loadAuthorFlag() {
 }
 
 function renderTop() {
-  const titles = { compose: S.nrEdit ? 'Edit post' : (S.nrQuote ? 'Quote' : 'New post'), news: 'News', newsroom: NEWSROOM_NAME, outlets: 'Outlets', outlet: S.outlet ? oById(S.outlet).name : 'Outlet', profile: 'Profile', settings: 'Settings', privacy: 'Privacy notice', terms: 'Terms of Service', cookies: 'Cookie and tracking notice', aup: 'Acceptable use', retention: 'Retention and deletion', nr: NEWSROOM_NAME };
+  const titles = { notifications: 'Notifications', compose: S.nrEdit ? 'Edit post' : (S.nrQuote ? 'Quote' : 'New post'), news: 'News', newsroom: NEWSROOM_NAME, outlets: 'Outlets', outlet: S.outlet ? oById(S.outlet).name : 'Outlet', profile: 'Profile', settings: 'Settings', privacy: 'Privacy notice', terms: 'Terms of Service', cookies: 'Cookie and tracking notice', aup: 'Acceptable use', retention: 'Retention and deletion', nr: NEWSROOM_NAME };
   const showFilters = ['news', 'outlet'].indexOf(S.page) >= 0;
   const key = S.page + '|' + (S.page === 'outlet' ? S.outlet : '') + '|' + showFilters;
   const top = document.getElementById('top');
@@ -681,7 +682,7 @@ function renderTop() {
 }
 
 function renderSide() {
-  const items = [['news', 'News', 'newspaper'], ['newsroom', NEWSROOM_NAME, 'inbox'], ['outlets', 'Outlets', 'globe'], ['profile', 'Profile', 'user'], ['settings', 'Settings', 'cog']];
+  const items = [['news', 'News', 'newspaper'], ['newsroom', NEWSROOM_NAME, 'inbox'], ['notifications', 'Notifications', 'bell'], ['outlets', 'Outlets', 'globe'], ['profile', 'Profile', 'user'], ['settings', 'Settings', 'cog']];
   const acct = S.user && S.profile
     ? `<button class='chipacct' data-act='go' data-to='#profile/me'>${avatarHtml(S.profile, 'av round')}<span style='min-width:0;flex:1'><span style='display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600'>${esc(S.profile.display_name || 'Reader')}</span><span class='muted small'>@${esc(S.profile.handle)}</span></span></button>`
     : `<button class='btn primary wide' data-act='open-auth'>Sign in</button>`;
@@ -692,7 +693,7 @@ function renderSide() {
   };
   document.getElementById('side').innerHTML = `
     <div class='sb-head'><span class='logo'><img src='${LOGO_URL}' alt='Tidewire' style='width:100%;height:100%;object-fit:cover;border-radius:9px'></span><div style='min-width:0'><div class='brand-name'>Tidewire</div><div class='brand-sub'>Live news and the Newsroom</div></div></div>
-    <nav class='nav' aria-label='Pages'>${items.map(([k, l, i]) => `<button data-act='go' data-to='#${k}' aria-current='${cur(k)}'>${ic(i)}<span>${esc(l)}</span></button>`).join('')}</nav>
+    <nav class='nav' aria-label='Pages'>${items.map(([k, l, i]) => `<button data-act='go' data-to='#${k}' aria-current='${cur(k)}'>${ic(i)}<span>${esc(l)}${k === 'notifications' && S.unread ? ' (' + S.unread + ')' : ''}</span></button>`).join('')}</nav>
     <div class='side-foot'>${acct}</div>`;
 }
 
@@ -1218,6 +1219,7 @@ function renderShell() {
   if (S.gq) html = `<div id='sres'></div>`;
   else if (S.page === 'news' || S.page === 'newsroom') html = `${tabsHtml()}<div class='narrow'><div id='list' class='list'></div></div>`;
   else if (S.page === 'compose') html = `<div class='narrow' id='cpage'></div>`;
+  else if (S.page === 'notifications') html = `<div class='narrow' id='nbody'></div>`;
   else if (S.page === 'outlet') html = `<div class='narrow' id='obody'></div><div id='list' class='list'></div>`;
   else if (S.page === 'outlets') html = `<div id='list' class='list'></div>`;
   else if (S.page === 'profile') html = `<div class='narrow' id='pbody'></div>`;
@@ -1229,6 +1231,7 @@ function renderShell() {
   if (S.page === 'outlets') renderOutletsPage();
   if (S.page === 'profile') renderProfileBody();
   if (S.page === 'compose') document.getElementById('cpage').innerHTML = composePageHtml();
+  if (S.page === 'notifications') renderNotifications();
   if (S.page === 'settings') renderSettingsBody();
   const legal = { privacy: privacyHtml, terms: termsHtml, cookies: cookiesHtml, aup: aupHtml, retention: retentionHtml };
   if (legal[S.page]) document.getElementById('pvbody').innerHTML = legal[S.page]();
@@ -1617,7 +1620,7 @@ async function loadNewsroom() {
       S.likedNR = new Set((mine || []).map(r => r.article_id));
     }
   }
-  S.nrLikes = counts; S.nrComments = comm;
+  S.nrLikes = counts; S.nrComments = comm; S.lastNr = Date.now();
   render();
 }
 
@@ -1688,6 +1691,48 @@ async function submitNewsroomPost() {
     toast('Posted');
     await loadNewsroom();
   } finally { S.posting = false; }
+}
+
+const NOTIF_TEXT = { like: 'liked your post', comment: 'commented on your post', reply: 'replied to your comment', follow: 'started following you', new_post: 'posted', bookmark: 'bookmarked your post', repost: 'reposted your post', quote: 'quoted your post' };
+
+async function loadNotifications() {
+  if (!S.user) { S.notifs = []; S.unread = 0; renderSide(); return; }
+  const { data } = await SB.from('notifications').select('id,kind,actor_id,post_id,read_at,created_at').eq('recipient_id', S.user.id).order('created_at', { ascending: false }).limit(100);
+  S.notifs = data || [];
+  S.notifActors = await profilesFor(S.notifs.map(n => n.actor_id).filter(Boolean));
+  S.unread = S.notifs.filter(n => !n.read_at).length;
+  renderSide();
+  if (S.page === 'notifications') renderNotifications();
+}
+
+async function markNotifsRead() {
+  if (!S.user || !S.unread) return;
+  const now = new Date().toISOString();
+  await SB.from('notifications').update({ read_at: now }).eq('recipient_id', S.user.id).is('read_at', null);
+  S.notifs = S.notifs.map(n => n.read_at ? n : Object.assign({}, n, { read_at: now }));
+  S.unread = 0;
+  renderSide();
+  if (S.page === 'notifications') renderNotifications();
+}
+
+function notifHtml(n) {
+  const a = S.notifActors[n.actor_id] || null;
+  const name = a ? (a.display_name || a.handle) : 'Someone';
+  const unread = !n.read_at;
+  const clickable = !!n.post_id && n.kind !== 'like' && n.kind !== 'follow';
+  const inner = `<div style='display:flex;gap:12px;align-items:center;min-width:0'>${a ? avatarHtml(a, 'av round') : ''}<div style='min-width:0;flex:1'><div><strong>${esc(name)}</strong> ${esc(NOTIF_TEXT[n.kind] || '')}</div><div class='muted small'>${esc(ago(Date.parse(n.created_at)))}</div></div>${unread ? "<span class='udot'></span>" : ''}</div>`;
+  const style = `padding:14px;${unread ? 'background:var(--accent-soft);' : ''}${clickable ? '' : 'cursor:default;'}`;
+  return clickable
+    ? `<div class='card' role='link' tabindex='0' data-act='notif-open' data-id='${esc(n.post_id)}' style='${style}'>${inner}</div>`
+    : `<div class='card' style='${style}'>${inner}</div>`;
+}
+
+function renderNotifications() {
+  const el = document.getElementById('nbody');
+  if (!el) return;
+  if (!S.user) { el.innerHTML = empty('Sign in to see notifications.', 'user'); return; }
+  if (!S.notifs.length) { el.innerHTML = empty('No notifications yet.', 'inbox'); return; }
+  el.innerHTML = `<div class='list'>${S.notifs.map(notifHtml).join('')}</div>`;
 }
 
 async function loadAccount() {
@@ -1806,6 +1851,7 @@ async function act(el) {
     case 'nr-delete': { if (!confirm('Delete this post?')) break; const { error } = await SB.from('newsroom_posts').delete().eq('id', id).eq('author_id', S.user.id); if (error) return toast(error.message); toast('Deleted'); await loadNewsroom(); break; }
     case 'nr-pin': { S.postMenu = null; const on = !!S.profile && S.profile.pinned_post_id === id; const val = on ? null : id; const { error } = await SB.from('profiles').update({ pinned_post_id: val }).eq('id', S.user.id); if (error) return toast(error.message); S.profile = Object.assign({}, S.profile, { pinned_post_id: val }); toast(on ? 'Unpinned' : 'Pinned to your profile'); break; }
     case 'nr-open': location.hash = nrHash(id); break;
+    case 'notif-open': location.hash = nrHash(id); break;
     case 'nr-repost': await repostPost(id); break;
     case 'nr-quote': location.hash = '#compose/quote/' + id; break;
     case 'nr-media-add': {
@@ -1980,7 +2026,7 @@ async function loadFeeds() {
       }
     }
   }
-  S.articles = list; S.failed = failed; S.loading = false;
+  S.articles = list; S.failed = failed; S.loading = false; S.lastFeed = Date.now();
   render();
 }
 
@@ -2101,7 +2147,7 @@ function route() {
   const pageChanged = page !== S.page || arg !== S.arg || !!S.storyUrl || !!S.nrId;
   if (pageChanged) S.lastPage = (S.storyUrl || S.nrId) ? S.lastPage : (S.page + (S.arg ? '/' + encodeURIComponent(S.arg) : ''));
   S.storyUrl = ''; S.nrId = '';
-  S.page = ['news', 'newsroom', 'outlets', 'outlet', 'profile', 'settings', 'privacy', 'terms', 'cookies', 'aup', 'retention'].indexOf(page) >= 0 ? page : 'news';
+  S.page = ['news', 'newsroom', 'notifications', 'outlets', 'outlet', 'profile', 'settings', 'privacy', 'terms', 'cookies', 'aup', 'retention'].indexOf(page) >= 0 ? page : 'news';
   S.arg = arg;
   S.outlet = S.page === 'outlet' ? arg : null;
   S.profileId = S.page === 'profile' ? (arg || 'me') : null;
@@ -2110,7 +2156,9 @@ function route() {
   if (S.page === 'outlet') loadFeedInfo();
   if (S.page === 'profile') loadProfile(S.profileId);
   if (S.page === 'settings') loadSettings();
-  if (S.page === 'newsroom' && !S.nrLoaded) loadNewsroom();
+  if (S.page === 'newsroom' && (!S.nrLoaded || Date.now() - S.lastNr > 30000)) loadNewsroom();
+  if (S.page === 'news' && Date.now() - S.lastFeed > 60000) loadFeeds();
+  if (S.page === 'notifications') loadNotifications().then(() => markNotifsRead());
 }
 window.addEventListener('hashchange', route);
 
@@ -2124,7 +2172,7 @@ SB.auth.onAuthStateChange((event, session) => {
       if (S.page === 'profile') return loadProfile(S.profileId);
       if (S.page === 'settings') return loadSettings();
       return null;
-    }).then(() => { if (event === 'SIGNED_IN') toast('Signed in'); render(); });
+    }).then(() => { if (event === 'SIGNED_IN') toast('Signed in'); render(); loadNotifications(); if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') { loadFeeds(); loadNewsroom(); } });
   }, 0);
 });
 
@@ -2140,6 +2188,7 @@ try {
   loadNewsroom();
   setInterval(loadFeeds, 10 * 60 * 1000);
   setInterval(loadNewsroom, 90 * 1000);
+setInterval(loadNotifications, 60 * 1000);
 } catch (err) {
   tidewireShowError('Start-up: ' + (err && err.message ? err.message : err));
 }
