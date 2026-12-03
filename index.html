@@ -235,7 +235,6 @@ html[data-width=wide] .article{max-width:860px}
 .idrow .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 @media (min-width:768px){
-  .menu-btn{display:none}
   .app.reader-open{grid-template-columns:minmax(300px,380px) minmax(0,1fr)}
   .top{grid-column:1;grid-row:1}
   .main{grid-column:1;grid-row:2}
@@ -244,6 +243,7 @@ html[data-width=wide] .article{max-width:860px}
   .rbar .back-btn{display:none}
 }
 @media (min-width:1200px){
+  .menu-btn{display:none}
   .side{position:relative;top:auto;bottom:auto;left:auto;width:auto;transform:none;grid-column:1;grid-row:1/-1;border-right:1px solid var(--line)}
   .scrim{display:none}
   .app{grid-template-columns:var(--sb) minmax(0,1fr)}
@@ -380,7 +380,7 @@ const LS = {
 const S = {
   user: null, identities: [], profile: null, devices: [], deviceId: '', feedInfo: null,
   articles: [], failed: 0, loading: true, extra: {},
-  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null,
+  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null,
   page: 'news', arg: '', storyUrl: '', nrId: '', lastPage: 'news', outlet: null, profileId: null, prof: null, profTab: 'liked',
   limit: PAGE_SIZE, sel: null, cp: null, social: null, draft: '', replyTo: null, rdraft: '', full: {},
   gq: '', gres: null, fpop: false, sbOpen: false, posting: false, nrDraft: { body: '', media: '', src: '', name: '', kind: 'original', ref: '' },
@@ -429,6 +429,7 @@ const P = {
   pin: '<path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3H7l3-3-1-6z"/>',
   repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
   quote: '<path d="M7 17h3l2-4V7H6v6h3z"/><path d="M14 17h3l2-4V7h-6v6h3z"/>',
+  more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   eyeOff: '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'
 };
@@ -559,14 +560,27 @@ function refHtml(p) {
   return '';
 }
 
+function linkify(text) {
+  return esc(text || '').replace(/https?:\/\/[^\s<]+/g, m => {
+    const t = m.match(/^(.*?)([.,;:!?)\]]*)$/);
+    return `<a href='${t[1]}' target='_blank' rel='noopener noreferrer'>link</a>${t[2]}`;
+  });
+}
+
 function postCoreHtml(p, link) {
   const au = S.nrAuthors[p.author_id] || null;
+  const mine = !!S.user && p.author_id === S.user.id;
+  const pinned = mine && !!S.profile && S.profile.pinned_post_id === p.id;
   const who = au
     ? `<button class='link' data-act='open-profile' data-id='${esc(au.handle)}' style='display:flex;align-items:center;gap:8px'>${avatarHtml(au, 'av round')}<span>${esc(au.display_name || au.handle)}</span>${au.verified ? VF : ''}</button><span class='muted small'>@${esc(au.handle)} · ${esc(ago(Date.parse(p.created_at)))} · [${myDate(p.created_at)}]</span>`
     : `<span class='muted small'>${esc(ago(Date.parse(p.created_at)))} · [${myDate(p.created_at)}]</span>`;
-  const text = p.body ? `<p class='nr-text'>${esc(p.body)}</p>` : '';
+  const menuBtn = link && mine ? `<button class='ib' style='margin-left:auto' data-act='nr-menu' data-id='${esc(p.id)}' aria-label='More' title='More'>${ic('more')}</button>` : '';
+  const menu = link && mine && S.postMenu === p.id
+    ? `<div class='nr-share-menu'><button class='btn' data-act='nr-edit' data-id='${esc(p.id)}'>${ic('pen')}Edit post</button>${pinned ? '' : ''}<button class='btn' data-act='nr-pin' data-id='${esc(p.id)}'>${ic('pin')}${pinned ? 'Unpin from profile' : 'Pin to profile'}</button></div>`
+    : '';
+  const text = p.body ? `<p class='nr-text'>${linkify(p.body)}</p>` : '';
   const bodyBlock = link && p.body ? `<div class='nr-open' data-act='nr-open' data-id='${esc(p.id)}' role='link' tabindex='0'>${text}</div>` : text;
-  return `<div class='nr-author'>${who}</div>${bodyBlock}${mediaHtml(p.media_urls)}`;
+  return `<div class='nr-author'>${who}${menuBtn}</div>${menu}${bodyBlock}${mediaHtml(p.media_urls)}`;
 }
 
 function actionsHtml(p, detail) {
@@ -576,16 +590,18 @@ function actionsHtml(p, detail) {
   const likes = S.nrLikes[key] || 0;
   const comments = S.nrComments[key] || 0;
   const mine = !!S.user && p.author_id === S.user.id;
-  const pinned = mine && !!S.profile && S.profile.pinned_post_id === p.id;
-  const creator = isNewsroomAuthor() ? `<button data-act='nr-repost' data-id='${esc(p.id)}' aria-label='Repost' title='Repost'>${ic('repeat')}</button><button data-act='nr-quote' data-id='${esc(p.id)}' aria-label='Quote' title='Quote'>${ic('quote')}</button>` : '';
-  const own = mine ? `<button data-act='nr-edit' data-id='${esc(p.id)}' aria-label='Edit post' title='Edit post'>${ic('pen')}</button><button data-act='nr-delete' data-id='${esc(p.id)}' aria-label='Delete post' title='Delete post'>${ic('trash')}</button><button class='${pinned ? 'is-on' : ''}' data-act='nr-pin' data-id='${esc(p.id)}' aria-pressed='${pinned}' aria-label='Pin to profile' title='Pin to profile'>${ic('pin')}</button>` : '';
+  const shareOpen = S.shareOpen === p.id;
+  const shareMenu = shareOpen
+    ? `<div class='nr-share-menu'>${isNewsroomAuthor() ? `<button class='btn' data-act='nr-repost' data-id='${esc(p.id)}'>${ic('repeat')}Repost</button><button class='btn' data-act='nr-quote' data-id='${esc(p.id)}'>${ic('quote')}Quote</button>` : ''}<button class='btn' data-act='nr-copy' data-id='${esc(p.id)}'>${ic('link')}Copy link</button></div>`
+    : '';
+  const trash = mine ? `<button data-act='nr-delete' data-id='${esc(p.id)}' aria-label='Delete post' title='Delete post'>${ic('trash')}</button>` : '';
   return `<div class='nr-acts'>
       <button class='${lk ? 'is-on' : ''}' data-act='nr-like' data-id='${esc(p.id)}' aria-pressed='${lk}' aria-label='Like' title='Like'>${ic('heart')}<span>${likes || ''}</span></button>
       ${detail ? '' : `<button data-act='nr-comments' data-id='${esc(p.id)}' aria-label='Comments' title='Comments'>${ic('message')}<span>${comments || ''}</span></button>`}
       <button class='${sv ? 'is-on' : ''}' data-act='nr-save' data-id='${esc(p.id)}' aria-pressed='${sv}' aria-label='Bookmark' title='Bookmark'>${ic('bookmark')}</button>
-      <button data-act='nr-share' data-id='${esc(p.id)}' aria-label='Copy Newsroom link' title='Copy Newsroom link'>${ic('share')}</button>
-      ${creator}${own}
-    </div>`;
+      <button class='${shareOpen ? 'is-on' : ''}' data-act='nr-share' data-id='${esc(p.id)}' aria-expanded='${shareOpen}' aria-label='Share' title='Share'>${ic('share')}</button>
+      ${trash}
+    </div>${shareMenu}`;
 }
 
 function nrCard(p, detail) {
@@ -919,10 +935,12 @@ function renderProfileBody() {
   const actions = mine
     ? `<button class='btn' data-act='go' data-to='#settings' aria-label='Account settings' title='Account settings'>${ic('cog')}</button>`
     : S.user ? `<button class='btn${following ? ' is-on' : ' primary'}' data-act='follow-reader' data-id='${pr.id}' aria-pressed='${following}' aria-label='${following ? 'Unfollow' : 'Follow'}' title='${following ? 'Unfollow' : 'Follow'}'>${ic(following ? 'userCheck' : 'userPlus')}</button>` : `<button class='btn primary' data-act='open-auth'>Sign in</button>`;
-  const tabs = [['liked', 'Liked', d.liked.length], ['comments', 'Comments', d.comments.length], ['saved', 'Bookmarks', d.saved.length]];
+  const myPosts = S.newsroom.filter(x => x.author_id === pr.id);
+  const tabs = (pr.verified ? [['posts', 'Posts', myPosts.length]] : []).concat([['liked', 'Liked', d.liked.length], ['comments', 'Comments', d.comments.length], ['saved', 'Bookmarks', d.saved.length]]);
   const tab = S.profTab;
   let body = '';
-  if (tab === 'liked') body = d.liked.map(item => item.kind === 'nr' ? nrCard(item.nr, false) : card(item.article)).join('') || empty('Nothing liked yet.', 'heart');
+  if (tab === 'posts') body = myPosts.map(x => nrCard(x, false)).join('') || empty('No posts yet.', 'inbox');
+  else if (tab === 'liked') body = d.liked.map(item => item.kind === 'nr' ? nrCard(item.nr, false) : card(item.article)).join('') || empty('Nothing liked yet.', 'heart');
   else if (tab === 'comments') body = d.comments.map(c => `<div class='pcard-mini' style='margin-bottom:8px'><div class='muted small'>On ${esc(c.where)} \u00b7 ${esc(when(Date.parse(c.created_at)))}</div><p class='c-body' style='margin:6px 0 0'>${esc(c.body)}</p></div>`).join('') || empty('No comments yet.', 'message');
   else if (tab === 'saved') body = (mine || d.showSaved) ? (d.saved.map(item => item.isNR ? `<div class='pcard-mini' style='margin-bottom:8px'><div class='muted small'>${NEWSROOM_NAME} bookmark</div><button class='link' data-act='go' data-to='#nr/${esc(item.nrId)}' style='margin-top:4px'>${esc(item.title)}</button></div>` : card(item.article)).join('') || empty('Nothing bookmarked yet.', 'bookmark')) : empty('Bookmarks are private.', 'lock');
   el.innerHTML = `
@@ -1036,6 +1054,7 @@ function renderSettingsBody() {
         <div class='row-end'><button class='btn primary' type='submit'>Save</button></div>
       </form>
     </section>
+    <section class='sgroup'><h2>Email</h2><p class='muted small' style='margin:0 0 10px'>Current: ${esc(S.user.email || '')}</p><label class='field'><span>New email</span><input id='newEmail' type='email' autocomplete='email'></label><div class='row-end'><button class='btn primary' data-act='save-email'>Update email</button></div><p class='muted small' style='margin:8px 0 0'>We send a confirmation link to the new address.</p></section>
     <section class='sgroup'><h2>Sign-in methods</h2>${identityRows()}</section>
     <section class='sgroup'><h2>Session</h2><button class='btn' data-act='sign-out'>${ic('logout')}Log out</button></section>
     <section class='sgroup'><h2>Privacy</h2>
@@ -1331,6 +1350,8 @@ async function loadProfile(id) {
   ]);
   if (S.prof.id !== uid) return;
   const pr = p.data;
+  if (pr && pr.verified && S.profTab === 'liked') S.profTab = 'posts';
+  if (pr && !pr.verified && S.profTab === 'posts') S.profTab = 'liked';
   const liked = (lr.data || []).map(r => r.article_id).map(lid => {
     if (lid.indexOf('nr:') === 0) { const nr = S.newsroom.find(x => 'nr:' + x.id === lid); return nr ? { kind: 'nr', nr } : null; }
     const a = S.articles.find(x => x.id === lid);
@@ -1479,13 +1500,21 @@ async function loadNewsroom() {
 }
 
 async function uploadMediaToLink(file) {
-  const formData = new FormData();
-  formData.append('reqtype', 'fileupload');
-  formData.append('fileToUpload', file);
-  const response = await fetch('https://catbox.moe/user/api.php', { method: 'POST', body: formData });
-  const directUrl = (await response.text()).trim();
-  if (!response.ok || directUrl.indexOf('https://') !== 0) throw new Error('Upload failed. Try again or paste a link.');
-  return directUrl;
+  if (file.size > 100 * 1024 * 1024) throw new Error('File is over 100 MB.');
+  const buf = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', buf);
+  const hash = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+  const auth = await fetch('/api/media-auth?sha256=' + hash + '&size=' + file.size).then(r => r.json()).catch(() => ({}));
+  if (!auth.authorization) throw new Error(auth.error || 'Upload is not available right now.');
+  const r = await fetch('https://blossom.nostr.build/upload', {
+    method: 'PUT',
+    headers: { 'Authorization': auth.authorization, 'Content-Type': file.type || 'application/octet-stream' },
+    body: buf
+  });
+  const j = await r.json().catch(() => null);
+  const url = j && (j.url || (j.data && j.data.url));
+  if (!r.ok || !url || url.indexOf('https://') !== 0) throw new Error('Upload failed. Try again.');
+  return url;
 }
 
 async function repostPost(id) {
@@ -1594,9 +1623,11 @@ async function saveProfile(f) {
   const display = f.display_name.value.trim();
   const bio = f.bio.value.trim();
   const handle = (f.handle ? f.handle.value : '').trim().toLowerCase();
-  const link = (f.link_url ? f.link_url.value : '').trim();
+  let link = (f.link_url ? f.link_url.value : '').trim();
+  if (link) link = link.replace(/^http:\/\//i, 'https://');
+  if (link && !/^https:\/\//i.test(link)) link = 'https://' + link;
   if (handle && !/^[a-z0-9_]{3,20}$/.test(handle)) return toast('Username: 3 to 20 letters, numbers or underscore.');
-  if (link && link.indexOf('https://') !== 0) return toast('Link in bio must start with https://');
+  if (link && !/^https:\/\/[^\s\/]+\.[^\s\/]+/.test(link)) return toast('Enter a valid link, for example example.com');
   const d = { display_name: display, bio, link_url: link || null };
   if (handle && handle !== S.profile.handle) d.handle = handle;
   const { error } = await SB.from('profiles').update(d).eq('id', S.user.id);
@@ -1644,11 +1675,13 @@ async function act(el) {
     case 'nr-like': await toggleLikeKey('nr:' + id); await loadNewsroomCounts(); break;
     case 'nr-comments': S.cp = 'nr:' + id; S.social = null; S.draft = ''; S.replyTo = null; loadSocial('nr:' + id); break;
     case 'nr-save': { const p = S.newsroom.find(x => x.id === id); if (p) await toggleSave('nr:' + id, p.body.slice(0, 200), nrLink(id), 'newsroom'); break; }
-    case 'nr-share': await copyText(nrLink(id), 'Link copied'); break;
+    case 'nr-share': S.shareOpen = S.shareOpen === id ? null : id; break;
+    case 'nr-copy': S.shareOpen = null; await copyText(nrLink(id), 'Link copied'); break;
+    case 'nr-menu': S.postMenu = S.postMenu === id ? null : id; break;
     case 'nr-edit': location.hash = '#compose/edit/' + id; break;
     case 'nr-cancel-edit': S.nrEdit = null; S.nrEditKind = null; S.nrDraft = { body: '', media: '', src: '', name: '', kind: 'original', ref: '' }; break;
     case 'nr-delete': { if (!confirm('Delete this post?')) break; const { error } = await SB.from('newsroom_posts').delete().eq('id', id).eq('author_id', S.user.id); if (error) return toast(error.message); toast('Deleted'); await loadNewsroom(); break; }
-    case 'nr-pin': { const on = !!S.profile && S.profile.pinned_post_id === id; const val = on ? null : id; const { error } = await SB.from('profiles').update({ pinned_post_id: val }).eq('id', S.user.id); if (error) return toast(error.message); S.profile = Object.assign({}, S.profile, { pinned_post_id: val }); toast(on ? 'Unpinned' : 'Pinned to your profile'); break; }
+    case 'nr-pin': { S.postMenu = null; const on = !!S.profile && S.profile.pinned_post_id === id; const val = on ? null : id; const { error } = await SB.from('profiles').update({ pinned_post_id: val }).eq('id', S.user.id); if (error) return toast(error.message); S.profile = Object.assign({}, S.profile, { pinned_post_id: val }); toast(on ? 'Unpinned' : 'Pinned to your profile'); break; }
     case 'nr-open': location.hash = nrHash(id); break;
     case 'nr-repost': await repostPost(id); break;
     case 'nr-quote': location.hash = '#compose/quote/' + id; break;
@@ -1664,6 +1697,7 @@ async function act(el) {
     case 'submit-reply': await submitComment('rbody', S.replyTo); break;
     case 'del-comment': await SB.from('comments').delete().eq('id', id); if (S.cp) await loadSocial(S.cp); else if (S.nrId) await loadSocial('nr:' + S.nrId); break;
     case 'open-auth': openAuth(); break;
+    case 'save-email': { const v = (document.getElementById('newEmail') || { value: '' }).value.trim(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return toast('Enter a valid email address.'); const { error } = await SB.auth.updateUser({ email: v }); toast(error ? error.message : 'Check your new email to confirm the change'); break; }
     case 'auth-mode': S.authMode = S.authMode === 'signup' ? 'login' : 'signup'; openAuth(); break;
     case 'auth-submit': await authSubmit(); break;
     case 'auth-peek': { const inp = document.getElementById('authPass'); if (inp) { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; el.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); el.setAttribute('title', show ? 'Hide password' : 'Show password'); el.innerHTML = ic(show ? 'eyeOff' : 'eye'); } break; }
@@ -1783,6 +1817,7 @@ function refreshAfter(action) {
 
 document.addEventListener('click', async e => {
   if (e.target.id === 'modal') return closeModal();
+  if (e.target.closest && e.target.closest('a')) return;
   const fp = document.getElementById('fpop');
   if (S.fpop && fp && !fp.contains(e.target) && !e.target.closest('#fbtn')) { S.fpop = false; renderFilterPop(); renderTop(); }
   const el = e.target.closest('[data-act]');
