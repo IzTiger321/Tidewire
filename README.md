@@ -1,7 +1,7 @@
 <!-- README.md -->
 # Tidewire
 
-Tidewire is a news reader with one official Newsroom. It shows live news from public outlets, and the IzTiger321 - Newsroom publishes reports with a Malaysia date, media links and a source line.
+Tidewire is a news reader with one official Newsroom. It shows live news from public outlets, and the Newsroom publishes reports by IzTiger321 and friends with a Malaysia date, media links and a source line.
 
 ## Structure
 
