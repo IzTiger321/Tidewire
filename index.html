@@ -952,8 +952,12 @@ function renderProfileBody() {
     ? `<button class='btn' data-act='go' data-to='#settings' aria-label='Account settings' title='Account settings'>${ic('cog')}</button>`
     : S.user ? `<button class='btn${following ? ' is-on' : ' primary'}' data-act='follow-reader' data-id='${pr.id}' aria-pressed='${following}' aria-label='${following ? 'Unfollow' : 'Follow'}' title='${following ? 'Unfollow' : 'Follow'}'>${ic(following ? 'userCheck' : 'userPlus')}</button>` : `<button class='btn primary' data-act='open-auth'>Sign in</button>`;
   const myPosts = S.newsroom.filter(x => x.author_id === pr.id);
-  const tabs = (pr.verified ? [['posts', 'Posts', myPosts.length]] : []).concat([['liked', 'Liked', d.liked.length], ['comments', 'Comments', d.comments.length], ['saved', 'Bookmarks', d.saved.length]]);
-  const tab = S.profTab;
+  const owner = !!S.user && S.user.id === pr.id;
+  const tabs = (pr.verified ? [['posts', 'Posts', myPosts.length]] : [])
+    .concat(owner || d.showLikes ? [['liked', 'Liked', d.liked.length]] : [])
+    .concat(owner || d.showComments ? [['comments', 'Comments', d.comments.length]] : [])
+    .concat(owner || d.showSaved ? [['saved', 'Bookmarks', d.saved.length]] : []);
+  const tab = tabs.some(t => t[0] === S.profTab) ? S.profTab : (tabs[0] ? tabs[0][0] : 'posts');
   let body = '';
   if (tab === 'posts') body = myPosts.map(x => nrCard(x, false)).join('') || empty('No posts yet.', 'inbox');
   else if (tab === 'liked') body = d.liked.map(item => item.kind === 'nr' ? nrCard(item.nr, false) : card(item.article)).join('') || empty('Nothing liked yet.', 'heart');
@@ -1087,6 +1091,9 @@ function renderSettingsBody() {
     <section class='sgroup'><h2>Sign-in methods</h2>${identityRows()}</section>
     <section class='sgroup'><h2>Session</h2><button class='btn' data-act='sign-out'>${ic('logout')}Log out</button></section>
     <section class='sgroup'><h2>Privacy</h2>
+      <p class='muted small' style='margin:0 0 8px'>Only you can see these lists by default. Turn on each one to show it on your profile.</p>
+      <label class='toggle'><span>Show my likes on my profile</span><input type='checkbox' data-act='toggle-visibility' data-key='show_likes' ${S.profile && S.profile.preferences && S.profile.preferences.show_likes ? 'checked' : ''}></label>
+      <label class='toggle'><span>Show my comments on my profile</span><input type='checkbox' data-act='toggle-visibility' data-key='show_comments' ${S.profile && S.profile.preferences && S.profile.preferences.show_comments ? 'checked' : ''}></label>
       <label class='toggle'><span>Show my bookmarks on my profile</span><input type='checkbox' data-act='toggle-show-saved' ${S.prefs.showSaved ? 'checked' : ''}></label>
     </section>
     ${dataGroupHtml()}
@@ -1457,6 +1464,7 @@ async function loadProfile(id) {
   S.prof = {
     id: uid, status: pr ? 'ok' : 'missing', p: pr || null, followers: fo.count || 0, following: fg.count || 0,
     liked, comments, saved, showSaved: !!(pr && pr.preferences && pr.preferences.show_saved),
+    showLikes: !!(pr && pr.preferences && pr.preferences.show_likes), showComments: !!(pr && pr.preferences && pr.preferences.show_comments),
     pinned: pr && pr.pinned_post_id ? (S.newsroom.find(x => x.id === pr.pinned_post_id) || null) : null
   };
   renderProfileBody();
@@ -1843,6 +1851,15 @@ async function act(el) {
     case 'save-device': { const inp = document.querySelector(`.dev-name[data-id='${id}']`); const name = inp ? inp.value.trim().slice(0, 40) : ''; if (!name) return toast('Nickname cannot be empty.'); await SB.from('devices').update({ nickname: name }).eq('id', id).eq('user_id', S.user.id); toast('Device renamed'); await loadDevices(); const dv = document.getElementById('devices'); if (dv) dv.innerHTML = devicesHtml(); break; }
     case 'remove-device': { if (!confirm('Remove this device from your account list?')) break; await SB.from('devices').delete().eq('id', id).eq('user_id', S.user.id); await audit('device_removed', {}); await loadDevices(); const dv = document.getElementById('devices'); if (dv) dv.innerHTML = devicesHtml(); break; }
     case 'pref': await savePrefs({ [el.dataset.key]: el.dataset.value }); { const pr = document.getElementById('prefs'); if (pr) pr.innerHTML = prefsHtml(); } break;
+    case 'toggle-visibility': {
+      const key = el.dataset.key;
+      const pref = Object.assign({}, S.profile && S.profile.preferences ? S.profile.preferences : {}, { [key]: el.checked });
+      const { error } = await SB.from('profiles').update({ preferences: pref }).eq('id', S.user.id);
+      if (error) return toast(error.message);
+      S.profile = Object.assign({}, S.profile, { preferences: pref });
+      toast(el.checked ? 'Shown on your profile' : 'Private');
+      break;
+    }
     case 'toggle-show-saved': await savePrefs({ showSaved: el.checked }); toast(el.checked ? 'Bookmarks are visible on your profile' : 'Bookmarks are private'); break;
     case 'set-consent': await setConsent(el.dataset.kind, el.checked); break;
     case 'export-data': await exportData(); break;
