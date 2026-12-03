@@ -678,7 +678,11 @@ function renderSide() {
   const acct = S.user && S.profile
     ? `<button class='chipacct' data-act='go' data-to='#profile/me'>${avatarHtml(S.profile, 'av round')}<span style='min-width:0;flex:1'><span style='display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600'>${esc(S.profile.display_name || 'Reader')}</span><span class='muted small'>@${esc(S.profile.handle)}</span></span></button>`
     : `<button class='btn primary wide' data-act='open-auth'>Sign in</button>`;
-  const cur = (k) => !S.gq && (S.page === k || (k === 'news' && S.page === 'story') || (k === 'newsroom' && S.page === 'nr')) ? 'true' : 'false';
+  const cur = (k) => {
+    if (S.gq) return 'false';
+    if (k === 'profile') return (S.page === 'profile' && (S.profileId === 'me' || (S.prof && S.user && S.prof.id === S.user.id))) ? 'true' : 'false';
+    return (S.page === k || (k === 'news' && S.page === 'story') || (k === 'newsroom' && S.page === 'nr')) ? 'true' : 'false';
+  };
   document.getElementById('side').innerHTML = `
     <div class='sb-head'><span class='logo'><img src='${LOGO_URL}' alt='Tidewire' style='width:100%;height:100%;object-fit:cover;border-radius:9px'></span><div style='min-width:0'><div class='brand-name'>Tidewire</div><div class='brand-sub'>Live news and the Newsroom</div></div></div>
     <nav class='nav' aria-label='Pages'>${items.map(([k, l, i]) => `<button data-act='go' data-to='#${k}' aria-current='${cur(k)}'>${ic(i)}<span>${esc(l)}</span></button>`).join('')}</nav>
@@ -922,13 +926,25 @@ async function loadFeedInfo() {
   if (S.page === 'outlet') renderOutletHead();
 }
 
+function profileSkeletonHtml() {
+  return `<section class='hero-id' aria-busy='true' aria-label='Loading profile'>
+      <span class='skel' style='width:84px;height:84px;border-radius:20px;display:block;border:0'></span>
+      <div style='min-width:0;display:grid;gap:10px'>
+        <span class='skel' style='height:22px;width:60%;display:block;border:0;border-radius:8px'></span>
+        <span class='skel' style='height:14px;width:35%;display:block;border:0;border-radius:8px'></span>
+        <span class='skel' style='height:12px;width:80%;display:block;border:0;border-radius:8px'></span>
+      </div>
+    </section>
+    <div class='list'><div class='skel'></div><div class='skel'></div></div>`;
+}
+
 function renderProfileBody() {
   const el = document.getElementById('pbody');
   if (!el) return;
   const d = S.prof;
   if (!S.user && (!S.profileId || S.profileId === 'me')) { el.innerHTML = empty('Sign in to see your profile.', 'user') + `<div style='text-align:center'><button class='btn primary' data-act='open-auth'>Sign in</button></div>`; return; }
-  if (!d) { el.innerHTML = empty('Loading profile', 'user'); return; }
-  if (!d.p) { el.innerHTML = empty('Profile not found.', 'user'); return; }
+  if (!d || d.status === 'loading') { el.innerHTML = profileSkeletonHtml(); return; }
+  if (d.status === 'missing' || !d.p) { el.innerHTML = empty('Profile not found.', 'user'); return; }
   const pr = d.p;
   const mine = S.user && S.user.id === pr.id;
   const following = S.readers.has(pr.id);
@@ -1409,10 +1425,10 @@ async function loadProfile(id) {
   if (!uid) { S.prof = null; renderProfileBody(); return; }
   if (!/^[0-9a-f-]{36}$/i.test(uid)) {
     const { data } = await SB.from('profiles').select('id').eq('handle', uid.toLowerCase()).maybeSingle();
-    if (!data) { S.prof = { p: null }; renderProfileBody(); return; }
+    if (!data) { S.prof = { status: 'missing', p: null }; renderProfileBody(); return; }
     uid = data.id;
   }
-  S.prof = { id: uid, p: null };
+  S.prof = { id: uid, status: 'loading', p: null };
   renderProfileBody();
   const [p, fo, fg, lr, cc, sv] = await Promise.all([
     SB.from('profiles').select('id,handle,display_name,bio,avatar_url,verified,verified_label,badges,created_at,preferences,link_url,pinned_post_id').eq('id', uid).maybeSingle(),
@@ -1439,7 +1455,7 @@ async function loadProfile(id) {
   });
   const saved = (sv.data || []).map(r => r.outlet_id === 'newsroom' ? { isNR: true, nrId: r.article_id.replace('nr:', ''), title: r.title } : { isNR: false, article: storyFor(r.url) });
   S.prof = {
-    id: uid, p: pr || null, followers: fo.count || 0, following: fg.count || 0,
+    id: uid, status: pr ? 'ok' : 'missing', p: pr || null, followers: fo.count || 0, following: fg.count || 0,
     liked, comments, saved, showSaved: !!(pr && pr.preferences && pr.preferences.show_saved),
     pinned: pr && pr.pinned_post_id ? (S.newsroom.find(x => x.id === pr.pinned_post_id) || null) : null
   };
@@ -2005,6 +2021,7 @@ function route() {
   const page = idx < 0 ? raw : raw.slice(0, idx);
   const arg = idx < 0 ? '' : decodeURIComponent(raw.slice(idx + 1));
   S.sbOpen = false; S.fpop = false;
+  if (page === 'profile') S.prof = { status: 'loading', id: null, p: null };
   if (page === 'story') {
     if (arg) {
       S.storyUrl = arg; S.nrId = ''; S.sel = null; S.cp = null; S.replyTo = null; S.gq = ''; S.gres = null;
