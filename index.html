@@ -498,8 +498,13 @@ function storyFor(url) {
 }
 function openStoryUrl(url) { location.hash = storyHash(url); }
 
+function backNav() {
+  if (window.history.length > 1) window.history.back();
+  else location.hash = '#news';
+}
+
 function closeReader() {
-  if (S.storyUrl || S.nrId) { location.hash = '#' + (S.lastPage || 'news'); return; }
+  if (S.storyUrl || S.nrId) { backNav(); return; }
   S.sel = null; S.cp = null; S.replyTo = null;
 }
 
@@ -755,9 +760,9 @@ function renderNrFull() {
   const p = S.newsroom.find(x => x.id === S.nrId);
   keepScroll('#main', () => {
     main.dataset.key = 'nr|' + S.nrId;
-    if (!p) { main.innerHTML = `<div class='narrow'><div style='display:flex;align-items:center;gap:6px;margin-bottom:8px'><button class='ib' data-act='go' data-to='#newsroom' aria-label='Back'>${ic('back')}</button><span class='muted small'>${NEWSROOM_NAME}</span></div>${S.nrLoaded ? empty('This report is not available.', 'inbox') : `<div class='skel'></div>`}</div>`; return; }
+    if (!p) { main.innerHTML = `<div class='narrow'><div style='display:flex;align-items:center;gap:6px;margin-bottom:8px'><button class='ib' data-act='back' aria-label='Back'>${ic('back')}</button><span class='muted small'>${NEWSROOM_NAME}</span></div>${S.nrLoaded ? empty('This report is not available.', 'inbox') : `<div class='skel'></div>`}</div>`; return; }
     main.innerHTML = `<div class='narrow' style='padding-top:8px'>
-      <div style='display:flex;align-items:center;gap:6px;margin-bottom:8px'><button class='ib' data-act='go' data-to='#newsroom' aria-label='Back'>${ic('back')}</button><span class='muted small'>${NEWSROOM_NAME}</span></div>
+      <div style='display:flex;align-items:center;gap:6px;margin-bottom:8px'><button class='ib' data-act='back' aria-label='Back'>${ic('back')}</button><span class='muted small'>${NEWSROOM_NAME}</span></div>
       ${nrCard(p, true)}
       <section class='sgroup'><h2>Comments</h2>${commentsSection('nr:' + S.nrId)}</section>
     </div>`;
@@ -796,7 +801,7 @@ function renderPanel() {
 }
 
 function composePageHtml() {
-  const back = `<div style='display:flex;align-items:center;gap:6px;margin-bottom:8px'><button class='ib' data-act='go' data-to='#newsroom' aria-label='Back'>${ic('back')}</button><span class='muted small'>${NEWSROOM_NAME}</span></div>`;
+  const back = `<div style='display:flex;align-items:center;gap:6px;margin-bottom:8px'><button class='ib' data-act='back' aria-label='Back'>${ic('back')}</button><span class='muted small'>${NEWSROOM_NAME}</span></div>`;
   if (!S.user) return back + empty('Sign in to post.', 'user') + `<div style='text-align:center'><button class='btn primary' data-act='open-auth'>Sign in</button></div>`;
   if (!isNewsroomAuthor()) return back + empty('Only creators can post.', 'user');
   return back + newsroomComposerHtml();
@@ -1119,8 +1124,8 @@ function seg(key, text, opts, cur) {
 }
 
 function legalShell(title, body) {
-  return `<header class='rbar' style='border-bottom:1px solid var(--line);height:auto;padding:12px'><button class='ib' data-act='go' data-to='#settings' aria-label='Back to settings'>${ic('back')}</button><span class='bt' style='font-size:1.1rem'>${title}</span></header>
-  <div class='narrow prv' style='padding:12px 4px 40px'>${body}<p class='note'>Last updated: 30 November 2026. Version ${POLICY_VERSION}.</p><div class='row-end'><button class='btn' data-act='go' data-to='#settings'>Back to settings</button></div></div>`;
+  return `<header class='rbar' style='border-bottom:1px solid var(--line);height:auto;padding:12px'><button class='ib' data-act='back' aria-label='Back'>${ic('back')}</button><span class='bt' style='font-size:1.1rem'>${title}</span></header>
+  <div class='narrow prv' style='padding:12px 4px 40px'>${body}<p class='note'>Last updated: 30 November 2026. Version ${POLICY_VERSION}.</p><div class='row-end'><button class='btn' data-act='back'>Back</button></div></div>`;
 }
 
 function privacyHtml() {
@@ -1761,6 +1766,7 @@ async function act(el) {
     case 'open-url': openStoryUrl(el.dataset.url); break;
     case 'outlet': location.hash = '#outlet/' + id; break;
     case 'close-reader': closeReader(); break;
+    case 'back': backNav(); break;
     case 'save': {
       const url = el.dataset.url; const a = S.articles.find(x => x.url === url) || storyFor(url);
       await toggleSave(a.id, a.title, a.url, a.src);
