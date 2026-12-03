@@ -105,6 +105,8 @@ h1,h2,h3{font-family:var(--ui);font-weight:600}
 .nr{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px;max-width:820px;margin-left:auto;margin-right:auto;width:100%}
 .nr-text{font-size:1.1rem;line-height:1.55;margin:0 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}
 .nr-date{font-weight:600;color:var(--accent);margin-right:4px}
+.composer,.composer .fields,.composer .field,.composer .bar{min-width:0;max-width:100%}
+.composer .bar > *{min-width:0}
 .nr-media{display:block;width:auto;max-width:100%;height:auto;max-height:min(42vh,340px);margin:8px auto;object-fit:contain;border-radius:12px;background:var(--surface-2)}
 .nr-link{display:block;overflow-wrap:anywhere;font-size:.92rem;margin:6px 0}
 .nr-source{font-size:.92rem;color:var(--muted);margin:10px 0 4px;overflow-wrap:anywhere;border-top:1px solid var(--line);padding-top:8px}
@@ -380,7 +382,7 @@ const LS = {
 const S = {
   user: null, identities: [], profile: null, devices: [], deviceId: '', feedInfo: null,
   articles: [], failed: 0, loading: true, extra: {},
-  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [], notifs: [], notifActors: {}, unread: 0, lastFeed: 0, lastNr: 0,
+  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [], notifs: [], notifActors: {}, unread: 0, lastFeed: 0, lastNr: 0, blockNames: {},
   page: 'news', arg: '', storyUrl: '', nrId: '', lastPage: 'news', outlet: null, profileId: null, prof: null, profTab: 'liked',
   limit: PAGE_SIZE, sel: null, cp: null, social: null, draft: '', replyTo: null, rdraft: '', full: {},
   gq: '', gres: null, fpop: false, sbOpen: false, posting: false, nrDraft: { body: '', media: '', src: '', name: '', kind: 'original', ref: '' },
@@ -832,11 +834,23 @@ function prepCompose(arg) {
   }
 }
 
+function shortUrl(u) {
+  try {
+    const x = new URL(u);
+    const last = x.pathname.split('/').filter(Boolean).pop() || '';
+    const name = last.length > 18 ? last.slice(0, 8) + '...' + last.slice(-8) : last;
+    const out = x.hostname + '/' + name;
+    return out.length > 44 ? out.slice(0, 41) + '...' : out;
+  } catch (e) {
+    return u.length > 44 ? u.slice(0, 41) + '...' : u;
+  }
+}
+
 function mediaListHtml() {
   const list = S.nrMedia || [];
   if (!list.length) return `<p class='muted small' style='margin:4px 0 0'>No media yet.</p>`;
   return list.map((u, i) => `<div class='idrow'>
-      <span class='grow' title='${esc(u)}'>${i + 1}. ${esc(u)}</span>
+      <span class='grow' title='${esc(u)}'>${i + 1}. ${esc(shortUrl(u))}</span>
       <button class='ib' data-act='nr-media-up' data-i='${i}' aria-label='Move up' title='Move up' ${i === 0 ? 'disabled' : ''}>${ic('up')}</button>
       <button class='ib' data-act='nr-media-down' data-i='${i}' aria-label='Move down' title='Move down' ${i === list.length - 1 ? 'disabled' : ''}>${ic('down')}</button>
       <button class='ib' data-act='nr-media-remove' data-i='${i}' aria-label='Remove media' title='Remove media'>${ic('x')}</button>
@@ -865,7 +879,7 @@ function newsroomComposerHtml() {
     ${quoteHtml}
     <textarea id='nrbody' maxlength='2000' placeholder='${q ? 'Add your commentary' : 'Write a report'}' aria-label='Post text'>${esc(d.body)}</textarea>
     <div class='fields'>
-      <div class='field' style='margin:0'><span>Media (${S.nrMedia.length}) - order shown is order posted</span>${mediaListHtml()}</div>
+      <div class='field' style='margin:0'><span>Media (${S.nrMedia.length})</span>${mediaListHtml()}</div>
       <div style='display:flex;gap:8px'><input id='nrmediaAdd' class='inp' placeholder='Paste image or video link (https://...)' style='flex:1;min-width:0'><button class='btn' data-act='nr-media-add'>Add link</button></div>
       <label class='field' style='margin:0'><span>Upload image or video (up to 100 MB)</span><input id='nrfile' type='file' accept='image/*,video/*'></label>
     </div>
@@ -1129,6 +1143,7 @@ function renderSettingsBody() {
     <section class='sgroup'><h2>Devices</h2><div id='devices'>${devicesHtml()}</div></section>
     <section class='sgroup'><h2>Appearance</h2><div id='prefs'>${prefsHtml()}</div></section>
     ${aboutHtml()}`;
+  renderBlockPanels();
 }
 function notifPrefsHtml() {
   const labels = { like: 'Likes', comment: 'Comments', reply: 'Replies', follow: 'New followers', new_post: 'New posts from people you follow', bookmark: 'Bookmarks', repost: 'Reposts', quote: 'Quotes' };
@@ -1139,16 +1154,77 @@ function notifPrefsHtml() {
 }
 
 function newsBlockHtml() {
-  const creators = Object.values(S.nrAuthors || {}).filter(a => a && a.verified);
-  const outlets = OUTLETS.map(o => `<label class='toggle'><span>${esc(o.name)}</span><input type='checkbox' data-act='block-outlet' data-key='${esc(o.id)}' ${blockedOutlets().indexOf(o.id) >= 0 ? 'checked' : ''}></label>`).join('');
   const topics = TOPICS.map(([k, l]) => `<label class='toggle'><span>${esc(l)}</span><input type='checkbox' data-act='block-topic' data-key='${k}' ${blockedTopics().indexOf(k) >= 0 ? 'checked' : ''}></label>`).join('');
-  const people = creators.length ? creators.map(a => `<label class='toggle'><span>${esc(a.display_name || a.handle)} <span class='muted small'>@${esc(a.handle)}</span></span><input type='checkbox' data-act='block-creator' data-key='${esc(a.id)}' ${blockedCreators().indexOf(a.id) >= 0 ? 'checked' : ''}></label>`).join('') : `<p class='muted small'>No creators to block yet.</p>`;
   return `<section class='sgroup'><h2>News blocking</h2>
     <p class='muted small' style='margin:0 0 8px'>Hide news by type, by outlet, or hide a creator's Newsroom posts.</p>
     <h2 class='sub'>Types of news</h2>${topics}
-    <h2 class='sub'>Outlets</h2><details><summary class='link' style='cursor:pointer'>Choose outlets to hide</summary>${outlets}</details>
-    <h2 class='sub'>Creators</h2>${people}
+    <h2 class='sub'>Outlets</h2>
+    <input id='outletSearch' class='inp' placeholder='Search outlet name' autocomplete='off' aria-label='Search outlets'>
+    <div id='outletResults' style='margin-top:8px'></div>
+    <div id='outletBlocked' style='margin-top:8px'></div>
+    <h2 class='sub'>Creators</h2>
+    <input id='creatorSearch' class='inp' placeholder='Search creator name or username' autocomplete='off' aria-label='Search creators'>
+    <div id='creatorResults' style='margin-top:8px'></div>
+    <div id='creatorBlocked' style='margin-top:8px'></div>
   </section>`;
+}
+
+function outletName(id) { const o = OUT[id]; return o ? o.name : id; }
+
+function renderOutletBlocked() {
+  const el = document.getElementById('outletBlocked');
+  if (!el) return;
+  const ids = blockedOutlets();
+  el.innerHTML = ids.length
+    ? `<p class='muted small' style='margin:0 0 4px'>Blocked outlets</p>` + ids.map(id => `<div class='idrow'><span class='grow'>${esc(outletName(id))}</span><button class='btn' data-act='block-outlet' data-key='${esc(id)}' data-on='0'>Unblock</button></div>`).join('')
+    : `<p class='muted small'>No outlets blocked.</p>`;
+}
+
+function renderOutletResults(q) {
+  const el = document.getElementById('outletResults');
+  if (!el) return;
+  const term = (q || '').trim().toLowerCase();
+  if (!term) { el.innerHTML = ''; return; }
+  const ids = blockedOutlets();
+  const hits = OUTLETS.filter(o => (o.name + ' ' + o.country).toLowerCase().indexOf(term) >= 0).slice(0, 8);
+  el.innerHTML = hits.length
+    ? hits.map(o => { const on = ids.indexOf(o.id) >= 0; return `<div class='idrow'><span class='grow'>${esc(o.name)} <span class='muted small'>${esc(o.country)}</span></span><button class='btn ${on ? 'is-on' : ''}' data-act='block-outlet' data-key='${esc(o.id)}' data-on='${on ? '0' : '1'}'>${on ? 'Unblock' : 'Block'}</button></div>`; }).join('')
+    : `<p class='muted small'>No outlet found.</p>`;
+}
+
+function renderCreatorBlocked() {
+  const el = document.getElementById('creatorBlocked');
+  if (!el) return;
+  const ids = blockedCreators();
+  el.innerHTML = ids.length
+    ? `<p class='muted small' style='margin:0 0 4px'>Blocked creators</p>` + ids.map(id => { const a = S.blockNames[id]; return `<div class='idrow'><span class='grow'>${esc(a ? (a.display_name || a.handle) : 'Creator')}</span><button class='btn' data-act='block-creator' data-key='${esc(id)}' data-on='0'>Unblock</button></div>`; }).join('')
+    : `<p class='muted small'>No creators blocked.</p>`;
+}
+
+let creatorTimer = null;
+function searchCreators(q) {
+  clearTimeout(creatorTimer);
+  creatorTimer = setTimeout(async () => {
+    const el = document.getElementById('creatorResults');
+    if (!el) return;
+    const term = (q || '').replace(/[,()%*]/g, '').trim();
+    if (!term) { el.innerHTML = ''; return; }
+    const { data } = await SB.from('profiles').select('id,handle,display_name,avatar_url,verified').eq('verified', true).or(`handle.ilike.%${term}%,display_name.ilike.%${term}%`).limit(8);
+    const target = document.getElementById('creatorResults');
+    if (!target) return;
+    const hits = data || [];
+    hits.forEach(a => { S.blockNames[a.id] = a; });
+    const ids = blockedCreators();
+    target.innerHTML = hits.length
+      ? hits.map(a => { const on = ids.indexOf(a.id) >= 0; return `<div class='idrow'><span class='grow'>${esc(a.display_name || a.handle)} <span class='muted small'>@${esc(a.handle)}</span></span><button class='btn ${on ? 'is-on' : ''}' data-act='block-creator' data-key='${esc(a.id)}' data-on='${on ? '0' : '1'}'>${on ? 'Unblock' : 'Block'}</button></div>`; }).join('')
+      : `<p class='muted small'>No creator found.</p>`;
+  }, 300);
+}
+
+function renderBlockPanels() {
+  renderOutletBlocked();
+  renderOutletResults((document.getElementById('outletSearch') || { value: '' }).value);
+  renderCreatorBlocked();
 }
 
 function devicesHtml() {
@@ -1526,6 +1602,11 @@ async function loadSettings() {
   await loadDevices();
   await loadPrivacy();
   renderSettingsBody();
+  if (blockedCreators().length) {
+    const names = await profilesFor(blockedCreators());
+    Object.assign(S.blockNames, names);
+    renderCreatorBlocked();
+  }
 }
 
 async function loadDevices() {
@@ -2000,8 +2081,18 @@ async function act(el) {
       break;
     }
     case 'block-topic': await toggleList('blocked_topics', el.dataset.key, el.checked); break;
-    case 'block-outlet': await toggleList('blocked_outlets', el.dataset.key, el.checked); break;
-    case 'block-creator': await toggleList('blocked_creators', el.dataset.key, el.checked); break;
+    case 'block-outlet': {
+      await toggleList('blocked_outlets', el.dataset.key, el.dataset.on === '1');
+      renderOutletBlocked();
+      renderOutletResults((document.getElementById('outletSearch') || { value: '' }).value);
+      break;
+    }
+    case 'block-creator': {
+      await toggleList('blocked_creators', el.dataset.key, el.dataset.on === '1');
+      renderCreatorBlocked();
+      searchCreators((document.getElementById('creatorSearch') || { value: '' }).value);
+      break;
+    }
     case 'toggle-show-saved': await savePrefs({ showSaved: el.checked }); toast(el.checked ? 'Bookmarks are visible on your profile' : 'Bookmarks are private'); break;
     case 'set-consent': await setConsent(el.dataset.kind, el.checked); break;
     case 'export-data': await exportData(); break;
@@ -2153,6 +2244,8 @@ document.addEventListener('input', e => {
   if (t.id === 'cbody') S.draft = t.value;
   if (t.id === 'rbody') S.rdraft = t.value;
   if (t.id === 'nrbody') { S.nrDraft.body = t.value; const c = t.parentElement.querySelector('.count'); if (c) c.textContent = t.value.length + '/2000 \u00b7 Ctrl+Enter to post'; }
+  if (t.id === 'outletSearch') renderOutletResults(t.value);
+  if (t.id === 'creatorSearch') searchCreators(t.value);
   if (t.id === 'gq') { S.gq = t.value.trim(); S.gres = null; render(); }
 });
 
