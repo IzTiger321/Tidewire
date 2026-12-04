@@ -30,3 +30,9 @@ This is a private project published for transparency. Please report issues rathe
 ## Android (planned)
 
 An Android app will wrap the same web build.
+
+## Listed on MakaKami
+
+Tidewire is listed on [MakaKami](https://makakami.com.my/app/tidewire), a directory of Malaysian-made apps and web apps.
+
+[![Listed on MakaKami](https://makakami.com.my/badge/tidewire.svg)](https://makakami.com.my/app/tidewire)
