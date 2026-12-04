@@ -1,26 +1,32 @@
-<!-- README.md -->
 # Tidewire
 
-Tidewire is a news reader with one official Newsroom. It shows live news from public outlets, and the Newsroom publishes reports by IzTiger321 and friends with a Malaysia date, media links and a source line.
+Tidewire is a news reader with a creator-led Newsroom. It shows live news from public outlets in one feed, and verified creators publish posts that anyone can read, comment on, like, bookmark and share.
 
-## Structure
+Live site: https://iztiger-tidewire.vercel.app
 
-- `index.html`: the whole web app (HTML, CSS and JavaScript in one file).
-- `api/feeds.js`: fetches allow-listed news feeds and returns normalised items.
-- `api/article.js`: extracts readable paragraphs from allow-listed publisher pages.
-- `api/img.js`: proxies remote images without storing them.
+## Features
 
-## Deploy
+- **News:** a feed of stories from public outlets, filterable by time, topic and region.
+- **Newsroom:** a social-style feed of creator posts, including reposts and quotes.
+- **Notifications:** activity on your posts and new posts from people you follow.
+- **Profiles:** public profile with bio, link and pinned post.
+- **Settings:** notification choices and news filters.
 
-The repository is connected to the Vercel project `tidewire`. Pushing to `main` deploys to production. The API functions run on Vercel as serverless functions; there are no dependencies to install.
+## Repository layout
 
-## Security
+- `index.html`: the web app (HTML, CSS and JavaScript in one file).
+- `api/`: small serverless functions used by the app.
+- `package.json`: dependencies for the serverless functions.
 
-- Never commit secrets: service-role keys, database passwords, OAuth client secrets, Vercel or GitHub tokens, or Android signing keys.
-- The Supabase anon key in `index.html` is public by design. Row-level security protects the data.
-- Newsroom posting is limited by the database, not by the app. Author accounts are stored in the database only.
-- OAuth client secrets for Google and Discord are configured in the Supabase dashboard.
+## Stack
 
-## Android (APK)
+- Frontend: plain HTML, CSS and JavaScript.
+- Backend: Supabase and Vercel serverless functions.
 
-The APK release will wrap the same web build with Capacitor in a separate `android/` folder. Signing keys are read from a local `keystore.properties` file or CI secrets and are never committed.
+## Contributing
+
+This is a private project published for transparency. Please report issues rather than opening pull requests.
+
+## Android (planned)
+
+An Android app will wrap the same web build.
