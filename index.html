@@ -268,7 +268,6 @@ html[data-width=wide] .article{max-width:860px}
 .nr-author .av{width:32px;height:32px}
 .nr-ref{border-left:3px solid var(--line);padding:6px 10px;margin:6px 0;border-radius:8px;background:var(--surface-2)}
 .nr-open{cursor:pointer}
-.nr-open:hover .nr-text{color:var(--accent)}
 .mgrid{display:grid;gap:4px;border-radius:12px;overflow:hidden;margin:8px 0;grid-auto-rows:min(34vh,240px)}
 .mgrid.n1{grid-template-columns:1fr;grid-auto-rows:auto}
 .mgrid.n2{grid-template-columns:1fr 1fr}
@@ -292,6 +291,8 @@ html[data-width=wide] .article{max-width:860px}
 .lb-next{right:10px}
 .lb-count{position:absolute;bottom:14px;left:0;right:0;text-align:center;color:#fff;font-size:.9rem}
 .lb .ic{width:22px;height:22px}
+.tagrow{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.tagchip{font-size:.85rem;padding:3px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);border:0;text-decoration:none;cursor:pointer}
 </style>
 </head>
 <body>
@@ -414,7 +415,7 @@ const LS = {
 const S = {
   user: null, identities: [], profile: null, devices: [], deviceId: '', feedInfo: null,
   articles: [], failed: 0, loading: true, extra: {},
-  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [], mediaSets: {}, lb: null, lbX: 0, notifs: [], notifActors: {}, unread: 0, lastFeed: 0, lastNr: 0, blockNames: {}, captchaTokens: {}, captchaWidgets: {}, installPrompt: null,
+  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [], mediaSets: {}, lb: null, lbX: 0, confirmResolve: null, nrTags: [], nrCollab: [], postTags: {}, postCollab: {}, notifs: [], notifActors: {}, unread: 0, lastFeed: 0, lastNr: 0, blockNames: {}, captchaTokens: {}, captchaWidgets: {}, installPrompt: null,
   page: 'news', arg: '', storyUrl: '', nrId: '', lastPage: 'news', outlet: null, profileId: null, prof: null, profTab: 'liked',
   limit: PAGE_SIZE, sel: null, cp: null, social: null, draft: '', replyTo: null, rdraft: '', full: {},
   gq: '', gres: null, fpop: false, sbOpen: false, posting: false, nrDraft: { body: '', media: '', src: '', name: '', kind: 'original', ref: '' },
@@ -537,7 +538,29 @@ function takeCaptcha(id) {
   if (window.turnstile && S.captchaWidgets[id] !== undefined) { try { window.turnstile.reset(S.captchaWidgets[id]); } catch (e) {} }
   return t;
 }
-function closeModal() { if (S.gate) return; document.getElementById('modal').classList.remove('open'); }
+function closeModal() {
+  if (S.gate) return;
+  const r = S.confirmResolve;
+  S.confirmResolve = null;
+  document.getElementById('modal').classList.remove('open');
+  if (r) r(false);
+}
+
+function confirmStep(title, text, label) {
+  return new Promise(res => {
+    S.confirmResolve = res;
+    modal(`<div class='mcard'>
+      <h2>${esc(title)}</h2>
+      <p class='muted small' style='margin:0 0 14px'>${esc(text)}</p>
+      <div class='row-end'><button class='btn' data-act='confirm-no'>Cancel</button><button class='btn danger' data-act='confirm-yes'>${esc(label)}</button></div>
+    </div>`);
+  });
+}
+
+async function confirmDanger(title, text, label) {
+  if (!(await confirmStep(title, text, label))) return false;
+  return confirmStep('Are you sure?', 'This cannot be undone. Confirm to continue.', label);
+}
 function keepScroll(sel, fn) { const el = document.querySelector(sel); const top = el ? el.scrollTop : 0; fn(); const n = document.querySelector(sel); if (n) n.scrollTop = top; }
 
 function oOf(a) {
@@ -704,10 +727,38 @@ function refHtml(p) {
 }
 
 function linkify(text) {
-  return esc(text || '').replace(/https?:\/\/[^\s<]+/g, m => {
-    const t = m.match(/^(.*?)([.,;:!?)\]]*)$/);
-    return `<a href='${t[1]}' target='_blank' rel='noopener noreferrer'>${t[1]}</a>${t[2]}`;
-  });
+  return esc(text || '').split(/(https?:\/\/[^\s<]+)/).map((part, i) => {
+    if (i % 2 === 1) {
+      const t = part.match(/^(.*?)([.,;:!?)\]]*)$/);
+      return `<a href='${t[1]}' target='_blank' rel='noopener noreferrer'>${t[1]}</a>${t[2]}`;
+    }
+    return part.replace(/(^|[^a-z0-9_])@([a-z0-9_]{3,20})/gi, (m, pre, h) => `${pre}<a href='#profile/${h.toLowerCase()}'>@${h}</a>`);
+  }).join('');
+}
+
+let mentionTimer = null;
+function hideMentions() { const b = document.getElementById('mentionBox'); if (b) b.remove(); }
+function mentionInput(field) {
+  const before = field.value.slice(0, field.selectionStart);
+  const m = before.match(/@([a-z0-9_]{0,20})$/i);
+  if (!m) { hideMentions(); return; }
+  searchMentions(field, m[1].toLowerCase());
+}
+function searchMentions(field, q) {
+  clearTimeout(mentionTimer);
+  mentionTimer = setTimeout(async () => {
+    if (!q) { hideMentions(); return; }
+    const { data } = await SB.from('profiles').select('id,handle,display_name,avatar_url,verified').like('handle', q + '%').limit(5);
+    if (!data || !data.length) { hideMentions(); return; }
+    let box = document.getElementById('mentionBox');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'mentionBox';
+      box.style.cssText = 'background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:6px;margin-top:6px';
+      field.insertAdjacentElement('afterend', box);
+    }
+    box.innerHTML = data.map(a => `<button class='idrow' style='width:100%;background:none;border:0;text-align:left' data-act='mention-pick' data-field='${esc(field.id)}' data-handle='${esc(a.handle)}'>${avatarHtml(a, 'av round')}<span>${esc(a.display_name || a.handle)} <span class='muted small'>@${esc(a.handle)}</span></span></button>`).join('');
+  }, 200);
 }
 
 function postCoreHtml(p, link) {
@@ -723,7 +774,7 @@ function postCoreHtml(p, link) {
     : '';
   const text = p.body ? `<p class='nr-text'>${linkify(p.body)}</p>` : '';
   const bodyBlock = link && p.body ? `<div class='nr-open' data-act='nr-open' data-id='${esc(p.id)}' role='link' tabindex='0'>${text}</div>` : text;
-  return `<div class='nr-author'>${who}${menuBtn}</div>${menu}${bodyBlock}${mediaHtml(p.media_urls, p.id)}`;
+  return `<div class='nr-author'>${who}${collabHtml(p.id)}${menuBtn}</div>${menu}${bodyBlock}${mediaHtml(p.media_urls, p.id)}${tagsHtml(p.id)}`;
 }
 
 function actionsHtml(p, detail) {
@@ -792,7 +843,7 @@ async function loadAuthorFlag() {
 }
 
 function renderTop() {
-  const titles = { 'change-email': 'Change email', 'change-password': 'Change password', notifications: 'Notifications', compose: S.nrEdit ? 'Edit post' : (S.nrQuote ? 'Quote' : 'New post'), news: 'News', newsroom: NEWSROOM_NAME, outlets: 'Outlets', outlet: S.outlet ? oById(S.outlet).name : 'Outlet', profile: 'Profile', settings: 'Settings', privacy: 'Privacy notice', terms: 'Terms of Service', cookies: 'Cookie and tracking notice', aup: 'Acceptable use', retention: 'Retention and deletion', nr: NEWSROOM_NAME };
+  const titles = { tag: 'Tag', 'change-email': 'Change email', 'change-password': 'Change password', notifications: 'Notifications', compose: S.nrEdit ? 'Edit post' : (S.nrQuote ? 'Quote' : 'New post'), news: 'News', newsroom: NEWSROOM_NAME, outlets: 'Outlets', outlet: S.outlet ? oById(S.outlet).name : 'Outlet', profile: 'Profile', settings: 'Settings', privacy: 'Privacy notice', terms: 'Terms of Service', cookies: 'Cookie and tracking notice', aup: 'Acceptable use', retention: 'Retention and deletion', nr: NEWSROOM_NAME };
   const showFilters = ['news', 'outlet'].indexOf(S.page) >= 0;
   const key = S.page + '|' + (S.page === 'outlet' ? S.outlet : '') + '|' + showFilters;
   const top = document.getElementById('top');
@@ -949,7 +1000,7 @@ function prepCompose(arg) {
   const parts = String(arg || '').split('/');
   const mode = parts[0];
   const id = parts[1] || '';
-  S.nrEdit = null; S.nrEditKind = null; S.nrQuote = null; S.nrMedia = [];
+  S.nrEdit = null; S.nrEditKind = null; S.nrQuote = null; S.nrMedia = []; S.nrTags = []; S.nrCollab = [];
   S.nrDraft = { body: '', media: '', src: '', name: '', kind: 'original', ref: '' };
   if (mode === 'quote' && id) {
     const src = S.newsroom.find(x => x.id === id);
@@ -1021,6 +1072,12 @@ function newsroomComposerHtml() {
       <div style='display:flex;gap:8px'><input id='nrmediaAdd' class='inp' placeholder='Paste image or video link (https://...)' style='flex:1;min-width:0'><button class='btn' data-act='nr-media-add'>Add link</button></div>
       <label class='field' style='margin:0'><span>Upload image or video (up to 100 MB)</span><input id='nrfile' type='file' accept='image/*,video/*'></label>
     </div>
+    ${editing ? '' : `<div class='field' style='margin:0'><span>Tags (existing tags are suggested; Enter creates a new one)</span><input id='nrtag' class='inp' placeholder='e.g. politics' autocomplete='off' maxlength='30'></div>
+    <div id='nrTagSug'></div>
+    <div class='tagrow'>${S.nrTags.map(t => `<button class='tagchip' data-act='tag-remove' data-tag='${esc(t)}'>#${esc(t)} ×</button>`).join('')}</div>
+    <div class='field' style='margin:0'><span>Invite collaborators (verified creators)</span><input id='nrcollab' class='inp' placeholder='Search creator name or username' autocomplete='off'></div>
+    <div id='nrCollabSug'></div>
+    <div class='tagrow'>${S.nrCollab.map(c => `<button class='tagchip' data-act='collab-remove' data-id='${esc(c.id)}'>@${esc(c.handle)} ×</button>`).join('')}</div>`}
     <div class='bar'><span class='count'>${d.body.length}/2000 · Ctrl+Enter to send</span><button class='btn primary' data-act='nr-post' aria-label='${btn}' title='${btn}'>${ic('send')}<span>${btn}</span></button></div>
   </section>`;
 }
@@ -1476,6 +1533,12 @@ function changePasswordHtml() {
   </section>`;
 }
 
+function tagPageHtml() {
+  const tag = S.arg || '';
+  const posts = S.newsroom.filter(p => (S.postTags[p.id] || []).indexOf(tag) >= 0);
+  return wrapBack('Tag') + `<h2 style='margin:4px 0 12px'>#${esc(tag)}</h2>` + (posts.map(p => nrCard(p, false)).join('') || empty('No posts with this tag yet.', 'inbox'));
+}
+
 function renderShell() {
   const main = document.getElementById('main');
   const key = (S.gq ? 'search|' + S.gq : S.page === 'compose' ? 'compose|' + (S.nrEdit || '') + '|' + (S.nrQuote || '') + '|' + (S.isAuthor ? 'a' : 'r') + (S.user ? 'u' : 'g') : S.page + '|' + (S.page === 'profile' ? S.profileId + '|' + S.profTab : '') + '|' + (S.page === 'outlet' ? S.outlet : '') + '|' + (S.page === 'newsroom' ? (S.isAuthor ? 'a' : 'r') + (S.user ? 'u' : 'g') + (S.nrLoaded ? 'l' : 'n') : ''));
@@ -1486,6 +1549,7 @@ function renderShell() {
   else if (S.page === 'news' || S.page === 'newsroom') html = `${tabsHtml()}<div class='narrow'><div id='list' class='list'></div></div>`;
   else if (S.page === 'compose') html = `<div class='narrow' id='cpage'></div>`;
   else if (S.page === 'notifications') html = `<div class='narrow' id='nbody'></div>`;
+  else if (S.page === 'tag') html = `<div class='narrow' id='tagpage'></div>`;
   else if (S.page === 'change-email' || S.page === 'change-password') html = `<div class='narrow' id='accpage'></div>`;
   else if (S.page === 'outlet') html = `<div class='narrow' id='obody'></div><div id='list' class='list'></div>`;
   else if (S.page === 'outlets') html = `<div id='list' class='list'></div>`;
@@ -1499,6 +1563,7 @@ function renderShell() {
   if (S.page === 'profile') renderProfileBody();
   if (S.page === 'compose') document.getElementById('cpage').innerHTML = composePageHtml();
   if (S.page === 'notifications') renderNotifications();
+  if (S.page === 'tag') document.getElementById('tagpage').innerHTML = tagPageHtml();
   if (S.page === 'change-email') { document.getElementById('accpage').innerHTML = wrapBack('Account security') + changeEmailHtml(); mountAllCaptchas(); }
   if (S.page === 'change-password') { document.getElementById('accpage').innerHTML = wrapBack('Account security') + changePasswordHtml(); mountAllCaptchas(); }
   if (S.page === 'settings') renderSettingsBody();
@@ -1685,7 +1750,7 @@ async function unlinkIdentity(id) {
   const ident = S.identities.find(i => (i.identity_id || i.id) === id);
   if (!ident) return;
   if (S.identities.length <= 1) return toast('Keep at least one account connected.');
-  if (!confirm('Disconnect this sign-in account from Tidewire?')) return;
+  if (!(await confirmDanger('Disconnect sign-in', 'This sign-in method will be removed from your account.', 'Disconnect'))) return;
   const { error } = await SB.auth.unlinkIdentity(ident);
   if (error) return toast(error.message);
   await audit('identity_disconnected', { provider: ident.provider });
@@ -1884,6 +1949,7 @@ async function loadNewsroom() {
   const { data } = await SB.from('newsroom_posts').select('id,author_id,body,media_urls,created_at,kind,ref_post_id,ref_news_url,ref_news_title,edited_at').order('created_at', { ascending: false }).limit(300);
   S.newsroom = data || [];
   S.nrAuthors = await profilesFor(S.newsroom.map(p => p.author_id));
+  await loadPostMeta();
   S.nrLoaded = true;
   const keys = S.newsroom.map(p => 'nr:' + p.id);
   const counts = {}; const comm = {};
@@ -1901,6 +1967,87 @@ async function loadNewsroom() {
   }
   S.nrLikes = counts; S.nrComments = comm; S.lastNr = Date.now();
   render();
+}
+
+function tagClean(v) { return String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30); }
+let tagTimer = null;
+function tagInput(value) {
+  const el = document.getElementById('nrtag');
+  const q = tagClean(value);
+  if (el && el.value !== q) el.value = q;
+  clearTimeout(tagTimer);
+  tagTimer = setTimeout(async () => {
+    const { data } = await SB.from('tags').select('name,uses').like('name', (q || '') + '%').order('uses', { ascending: false }).limit(4);
+    const box = document.getElementById('nrTagSug');
+    if (!box) return;
+    const hits = (data || []).filter(t => S.nrTags.indexOf(t.name) < 0);
+    box.innerHTML = hits.length
+      ? `<div class='tagrow'>${hits.map(t => `<button class='tagchip' data-act='tag-add' data-tag='${esc(t.name)}'>#${esc(t.name)} <span class='muted small'>${t.uses}</span></button>`).join('')}</div>`
+      : (q ? `<p class='muted small' style='margin:4px 0'>No existing tag matches. Press Enter to create #${esc(q)}.</p>` : '');
+  }, 250);
+}
+function addTag(name) {
+  const n = tagClean(name);
+  if (n && S.nrTags.indexOf(n) < 0 && S.nrTags.length < 10) S.nrTags.push(n);
+}
+function tagsHtml(postId) {
+  const list = S.postTags[postId] || [];
+  if (!list.length) return '';
+  return `<div class='tagrow'>${list.map(t => `<a class='tagchip' href='#tag/${encodeURIComponent(t)}'>#${esc(t)}</a>`).join('')}</div>`;
+}
+
+// collaborators shown on a post
+function collabHtml(postId) {
+  const list = (S.postCollab[postId] || []).map(id => S.nrAuthors[id]).filter(Boolean);
+  if (!list.length) return '';
+  return ` <span class='muted small'>with ${list.map(a => `<button class='link' data-act='open-profile' data-id='${esc(a.handle)}'>@${esc(a.handle)}</button>`).join(' ')}</span>`;
+}
+
+let collabTimer = null;
+function searchCollab(q) {
+  clearTimeout(collabTimer);
+  collabTimer = setTimeout(async () => {
+    const box = document.getElementById('nrCollabSug');
+    if (!box) return;
+    const term = (q || '').replace(/[,()%*]/g, '').trim();
+    if (!term) { box.innerHTML = ''; return; }
+    const { data } = await SB.from('profiles').select('id,handle,display_name,verified,verified_label').in('verified_label', ['Creator', 'Official account']).or(`handle.ilike.%${term}%,display_name.ilike.%${term}%`).limit(6);
+    const target = document.getElementById('nrCollabSug');
+    if (!target) return;
+    (data || []).forEach(a => { S.nrAuthors[a.id] = a; });
+    const hits = (data || []).filter(a => a.id !== S.user.id && !S.nrCollab.some(c => c.id === a.id));
+    target.innerHTML = hits.length
+      ? hits.map(a => `<div class='idrow'><span class='grow'>${esc(a.display_name || a.handle)} <span class='muted small'>@${esc(a.handle)}</span></span><button class='btn' data-act='collab-add' data-id='${esc(a.id)}'>Invite</button></div>`).join('')
+      : `<p class='muted small'>No creator found.</p>`;
+  }, 300);
+}
+
+async function saveTagsAndCollabs(postId) {
+  const tags = S.nrTags.slice();
+  if (tags.length) {
+    await SB.from('tags').upsert(tags.map(n => ({ name: n })), { onConflict: 'name', ignoreDuplicates: true });
+    await SB.from('post_tags').insert(tags.map(t => ({ post_id: postId, tag: t })));
+  }
+  if (S.nrCollab.length) {
+    await SB.from('post_collaborators').insert(S.nrCollab.map(c => ({ post_id: postId, user_id: c.id, status: 'pending' })));
+  }
+  S.nrTags = [];
+  S.nrCollab = [];
+}
+
+async function loadPostMeta() {
+  const ids = S.newsroom.map(p => p.id);
+  if (!ids.length) return;
+  const [{ data: pt }, { data: pc }] = await Promise.all([
+    SB.from('post_tags').select('post_id,tag').in('post_id', ids).limit(5000),
+    SB.from('post_collaborators').select('post_id,user_id').eq('status', 'accepted').in('post_id', ids).limit(5000)
+  ]);
+  S.postTags = {};
+  (pt || []).forEach(r => { (S.postTags[r.post_id] = S.postTags[r.post_id] || []).push(r.tag); });
+  S.postCollab = {};
+  (pc || []).forEach(r => { (S.postCollab[r.post_id] = S.postCollab[r.post_id] || []).push(r.user_id); });
+  const missing = [...new Set(Object.values(S.postCollab).flat())].filter(id => !S.nrAuthors[id]);
+  if (missing.length) Object.assign(S.nrAuthors, await profilesFor(missing));
 }
 
 async function uploadMediaToLink(file) {
@@ -1961,7 +2108,8 @@ async function submitNewsroomPost() {
       if (!body) return toast('Write the report text.');
       row.kind = 'original';
     }
-    const { error } = await SB.from('newsroom_posts').insert(row);
+    const { data: created, error } = await SB.from('newsroom_posts').insert(row).select('id').single();
+    if (!error && created) await saveTagsAndCollabs(created.id);
     if (error) return toast(error.message);
     S.nrQuote = null;
     S.nrDraft = { body: '', media: '', src: '', name: '', kind: 'original', ref: '' };
@@ -1972,7 +2120,7 @@ async function submitNewsroomPost() {
   } finally { S.posting = false; }
 }
 
-const NOTIF_TEXT = { like: 'liked your post', comment: 'commented on your post', reply: 'replied to your comment', follow: 'started following you', new_post: 'posted', bookmark: 'bookmarked your post', repost: 'reposted your post', quote: 'quoted your post' };
+const NOTIF_TEXT = { collab: 'invited you to collaborate on a post', like: 'liked your post', comment: 'commented on your post', reply: 'replied to your comment', follow: 'started following you', new_post: 'posted', bookmark: 'bookmarked your post', repost: 'reposted your post', quote: 'quoted your post' };
 
 async function loadNotifications() {
   if (!S.user) { S.notifs = []; S.unread = 0; renderSide(); return; }
@@ -2022,7 +2170,10 @@ function notifHtml(n) {
   const name = a ? (a.display_name || a.handle) : 'Someone';
   const unread = !n.read_at;
   const clickable = !!n.post_id && n.kind !== 'like' && n.kind !== 'follow';
-  const inner = `<div style='display:flex;gap:12px;align-items:center;min-width:0'>${a ? avatarHtml(a, 'av round') : ''}<div style='min-width:0;flex:1'><div><strong>${esc(name)}</strong> ${esc(NOTIF_TEXT[n.kind] || '')}</div><div class='muted small'>${esc(ago(Date.parse(n.created_at)))}</div></div>${unread ? "<span class='udot'></span>" : ''}</div>`;
+  const actions = n.kind === 'collab' && n.post_id
+    ? `<div class='row-end' style='justify-content:flex-start;margin-top:8px'><button class='btn primary' data-act='collab-accept' data-post='${esc(n.post_id)}'>Accept</button><button class='btn' data-act='collab-decline' data-post='${esc(n.post_id)}'>Decline</button></div>`
+    : '';
+  const inner = `<div style='display:flex;gap:12px;align-items:center;min-width:0'>${a ? avatarHtml(a, 'av round') : ''}<div style='min-width:0;flex:1'><div><strong>${esc(name)}</strong> ${esc(NOTIF_TEXT[n.kind] || '')}</div><div class='muted small'>${esc(ago(Date.parse(n.created_at)))}</div></div>${unread ? "<span class='udot'></span>" : ''}</div>${actions}`;
   const style = `padding:14px;${unread ? 'background:var(--accent-soft);' : ''}${clickable ? '' : 'cursor:default;'}`;
   return clickable
     ? `<div class='card' role='link' tabindex='0' data-act='notif-open' data-id='${esc(n.post_id)}' style='${style}'>${inner}</div>`
@@ -2151,9 +2302,38 @@ async function act(el) {
     case 'nr-menu': S.postMenu = S.postMenu === id ? null : id; break;
     case 'nr-edit': location.hash = '#compose/edit/' + id; break;
     case 'nr-cancel-edit': S.nrEdit = null; S.nrEditKind = null; S.nrDraft = { body: '', media: '', src: '', name: '', kind: 'original', ref: '' }; break;
-    case 'nr-delete': { if (!confirm('Delete this post?')) break; const { error } = await SB.from('newsroom_posts').delete().eq('id', id).eq('author_id', S.user.id); if (error) return toast(error.message); toast('Deleted'); await loadNewsroom(); break; }
+    case 'nr-delete': { if (!(await confirmDanger('Delete post', 'This removes the post and its comments for everyone.', 'Delete post'))) break; const { error } = await SB.from('newsroom_posts').delete().eq('id', id).eq('author_id', S.user.id); if (error) return toast(error.message); toast('Deleted'); await loadNewsroom(); break; }
     case 'nr-pin': { S.postMenu = null; const on = !!S.profile && S.profile.pinned_post_id === id; const val = on ? null : id; const { error } = await SB.from('profiles').update({ pinned_post_id: val }).eq('id', S.user.id); if (error) return toast(error.message); S.profile = Object.assign({}, S.profile, { pinned_post_id: val }); toast(on ? 'Unpinned' : 'Pinned to your profile'); break; }
     case 'nr-open': location.hash = nrHash(id); break;
+    case 'collab-accept':
+    case 'collab-decline': {
+      const status = el.dataset.act === 'collab-accept' ? 'accepted' : 'declined';
+      const { error } = await SB.from('post_collaborators').update({ status }).eq('post_id', el.dataset.post).eq('user_id', S.user.id);
+      if (error) return toast(error.message);
+      toast(status === 'accepted' ? 'Collaboration accepted' : 'Invitation declined');
+      await loadPostMeta();
+      break;
+    }
+    case 'tag-add': { addTag(el.dataset.tag); const i = document.getElementById('nrtag'); if (i) i.value = ''; redrawCompose(); break; }
+    case 'tag-remove': { S.nrTags = S.nrTags.filter(t => t !== el.dataset.tag); redrawCompose(); break; }
+    case 'collab-add': { const a = S.nrAuthors[el.dataset.id]; if (a && S.nrCollab.length < 5 && !S.nrCollab.some(c => c.id === a.id)) S.nrCollab.push({ id: a.id, handle: a.handle }); redrawCompose(); break; }
+    case 'collab-remove': { S.nrCollab = S.nrCollab.filter(c => c.id !== el.dataset.id); redrawCompose(); break; }
+    case 'mention-pick': {
+      const field = document.getElementById(el.dataset.field);
+      if (!field) break;
+      const pos = field.selectionStart;
+      const before = field.value.slice(0, pos).replace(/@([a-z0-9_]{0,20})$/i, '@' + el.dataset.handle + ' ');
+      field.value = before + field.value.slice(pos);
+      field.focus();
+      field.setSelectionRange(before.length, before.length);
+      if (field.id === 'nrbody') S.nrDraft.body = field.value;
+      if (field.id === 'cbody') S.draft = field.value;
+      if (field.id === 'rbody') S.rdraft = field.value;
+      hideMentions();
+      break;
+    }
+    case 'confirm-yes': { const r = S.confirmResolve; S.confirmResolve = null; closeModal(); if (r) r(true); break; }
+    case 'confirm-no': { const r = S.confirmResolve; S.confirmResolve = null; closeModal(); if (r) r(false); break; }
     case 'media-open': openLightbox(S.mediaSets[el.dataset.key] || [], Number(el.dataset.i)); break;
     case 'lb-close': closeLightbox(); break;
     case 'leave-go': { const u = el.dataset.url; closeModal(); window.open(u, '_blank', 'noopener'); break; }
@@ -2184,7 +2364,7 @@ async function act(el) {
     case 'cancel-reply': S.replyTo = null; S.rdraft = ''; break;
     case 'submit-comment': await submitComment('cbody', null); break;
     case 'submit-reply': await submitComment('rbody', S.replyTo); break;
-    case 'del-comment': await SB.from('comments').delete().eq('id', id); if (S.cp) await loadSocial(S.cp); else if (S.nrId) await loadSocial('nr:' + S.nrId); break;
+    case 'del-comment': if (!(await confirmDanger('Delete comment', 'This removes your comment and its replies.', 'Delete comment'))) break; await SB.from('comments').delete().eq('id', id); if (S.cp) await loadSocial(S.cp); else if (S.nrId) await loadSocial('nr:' + S.nrId); break;
     case 'open-auth': openAuth(); break;
     case 'save-email': {
       const v = (document.getElementById('newEmail') || { value: '' }).value.trim();
@@ -2244,7 +2424,7 @@ async function act(el) {
       break;
     }
     case 'save-device': { const inp = document.querySelector(`.dev-name[data-id='${id}']`); const name = inp ? inp.value.trim().slice(0, 40) : ''; if (!name) return toast('Nickname cannot be empty.'); await SB.from('devices').update({ nickname: name }).eq('id', id).eq('user_id', S.user.id); toast('Device renamed'); await loadDevices(); const dv = document.getElementById('devices'); if (dv) dv.innerHTML = devicesHtml(); break; }
-    case 'remove-device': { if (!confirm('Remove this device from your account list?')) break; await SB.from('devices').delete().eq('id', id).eq('user_id', S.user.id); await audit('device_removed', {}); await loadDevices(); const dv = document.getElementById('devices'); if (dv) dv.innerHTML = devicesHtml(); break; }
+    case 'remove-device': { if (!(await confirmDanger('Remove device', 'This device will be removed from your list.', 'Remove device'))) break; await SB.from('devices').delete().eq('id', id).eq('user_id', S.user.id); await audit('device_removed', {}); await loadDevices(); const dv = document.getElementById('devices'); if (dv) dv.innerHTML = devicesHtml(); break; }
     case 'pref': await savePrefs({ [el.dataset.key]: el.dataset.value }); { const pr = document.getElementById('prefs'); if (pr) pr.innerHTML = prefsHtml(); } break;
     case 'toggle-visibility': {
       const key = el.dataset.key;
@@ -2325,7 +2505,7 @@ async function exportData() {
 
 async function requestDeletion() {
   if (!S.user) return;
-  if (!confirm('Schedule deletion of your account in 30 days? You can cancel any time before then.')) return;
+  if (!(await confirmDanger('Delete account', 'Your account will be deleted after 30 days. You can cancel during that time.', 'Delete account'))) return;
   const when30 = new Date(Date.now() + 30 * 86400000).toISOString();
   const { error } = await SB.from('account_requests').insert({ user_id: S.user.id, kind: 'deletion', status: 'pending', scheduled_for: when30 });
   if (error) return toast(error.message);
@@ -2455,12 +2635,22 @@ document.addEventListener('input', e => {
   if (t.id === 'cbody') S.draft = t.value;
   if (t.id === 'rbody') S.rdraft = t.value;
   if (t.id === 'nrbody') { S.nrDraft.body = t.value; const c = t.parentElement.querySelector('.count'); if (c) c.textContent = t.value.length + '/2000 \u00b7 Ctrl+Enter to post'; }
+  if (t.id === 'nrbody' || t.id === 'cbody' || t.id === 'rbody') mentionInput(t);
+  if (t.id === 'nrtag') tagInput(t.value);
+  if (t.id === 'nrcollab') searchCollab(t.value);
   if (t.id === 'outletSearch') renderOutletResults(t.value);
   if (t.id === 'creatorSearch') searchCreators(t.value);
   if (t.id === 'gq') { S.gq = t.value.trim(); S.gres = null; render(); }
 });
 
 document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target && e.target.id === 'nrtag') {
+    e.preventDefault();
+    addTag(e.target.value);
+    e.target.value = '';
+    redrawCompose();
+    return;
+  }
   if (S.lb) {
     if (e.key === 'Escape') { closeLightbox(); return; }
     if (e.key === 'ArrowLeft') { stepLightbox(-1); return; }
@@ -2515,7 +2705,7 @@ function route() {
   const pageChanged = page !== S.page || arg !== S.arg || !!S.storyUrl || !!S.nrId;
   if (pageChanged) S.lastPage = (S.storyUrl || S.nrId) ? S.lastPage : (S.page + (S.arg ? '/' + encodeURIComponent(S.arg) : ''));
   S.storyUrl = ''; S.nrId = '';
-  S.page = ['news', 'newsroom', 'notifications', 'change-email', 'change-password', 'outlets', 'outlet', 'profile', 'settings', 'privacy', 'terms', 'cookies', 'aup', 'retention'].indexOf(page) >= 0 ? page : 'news';
+  S.page = ['news', 'newsroom', 'notifications', 'tag', 'change-email', 'change-password', 'outlets', 'outlet', 'profile', 'settings', 'privacy', 'terms', 'cookies', 'aup', 'retention'].indexOf(page) >= 0 ? page : 'news';
   S.arg = arg;
   S.outlet = S.page === 'outlet' ? arg : null;
   S.profileId = S.page === 'profile' ? (arg || 'me') : null;
@@ -2524,6 +2714,7 @@ function route() {
   if (S.page === 'outlet') loadFeedInfo();
   if (S.page === 'profile') loadProfile(S.profileId);
   if (S.page === 'settings') loadSettings();
+  if (S.page === 'tag' && !S.nrLoaded) loadNewsroom();
   if (S.page === 'newsroom' && (!S.nrLoaded || Date.now() - S.lastNr > 30000)) loadNewsroom();
   if (S.page === 'news' && Date.now() - S.lastFeed > 60000) loadFeeds();
   if (S.page === 'notifications') loadNotifications().then(() => markNotifsRead());
