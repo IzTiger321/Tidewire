@@ -418,7 +418,7 @@ const LS = {
 const S = {
   user: null, identities: [], profile: null, devices: [], deviceId: '', feedInfo: null,
   articles: [], failed: 0, loading: true, extra: {},
-  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [], mediaSets: {}, lb: null, lbX: 0, confirmResolve: null, nrTags: [], nrCollab: [], postTags: {}, postCollab: {}, modOk: null, modKey: '', modUser: null, modRestr: [], modOutlets: [], modOutletEdit: null, modResults: [], myModKey: '', modCats: [], modTags: [], modHealth: null, modCatKind: 'topic', modCatQ: '', modOutletQ: '', modOutletPick: [], modCatEdit: null, modOutletEdit: null, notifs: [], notifActors: {}, unread: 0, lastFeed: 0, lastNr: 0, blockNames: {}, captchaTokens: {}, captchaWidgets: {}, installPrompt: null,
+  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [], mediaSets: {}, lb: null, lbX: 0, confirmResolve: null, nrTags: [], nrCollab: [], postTags: {}, postCollab: {}, modOk: null, modKey: '', modUser: null, modRestr: [], modOutlets: [], modOutletEdit: null, modResults: [], myModKey: '', readerNotify: {}, collabState: {}, modCats: [], modTags: [], modHealth: null, modCatKind: 'topic', modCatQ: '', modOutletQ: '', modOutletPick: [], modCatEdit: null, modOutletEdit: null, notifs: [], notifActors: {}, unread: 0, lastFeed: 0, lastNr: 0, blockNames: {}, captchaTokens: {}, captchaWidgets: {}, installPrompt: null,
   page: 'news', arg: '', storyUrl: '', nrId: '', lastPage: 'news', outlet: null, profileId: null, prof: null, profTab: 'liked',
   limit: PAGE_SIZE, sel: null, cp: null, social: null, draft: '', replyTo: null, rdraft: '', full: {},
   gq: '', gres: null, fpop: false, sbOpen: false, posting: false, nrDraft: { body: '', media: '', src: '', name: '', kind: 'original', ref: '' },
@@ -800,9 +800,12 @@ function postCoreHtml(p, link) {
   const who = au
     ? `<button class='link' data-act='open-profile' data-id='${esc(au.handle)}' style='display:flex;align-items:center;gap:8px'>${avatarHtml(au, 'av round')}<span>${esc(au.display_name || au.handle)}</span>${au.verified ? VF : ''}</button><span class='muted small'>@${esc(au.handle)} · ${esc(ago(Date.parse(p.created_at)))} · [${myDate(p.created_at)}]</span>`
     : `<span class='muted small'>${esc(ago(Date.parse(p.created_at)))} · [${myDate(p.created_at)}]</span>`;
-  const menuBtn = link && mine ? `<button class='ib' style='margin-left:auto' data-act='nr-menu' data-id='${esc(p.id)}' aria-label='More' title='More'>${ic('more')}</button>` : '';
-  const menu = link && mine && S.postMenu === p.id
-    ? `<div class='nr-share-menu'><button class='btn' data-act='nr-edit' data-id='${esc(p.id)}'>${ic('pen')}Edit post</button>${pinned ? '' : ''}<button class='btn' data-act='nr-pin' data-id='${esc(p.id)}'>${ic('pin')}${pinned ? 'Unpin from profile' : 'Pin to profile'}</button></div>`
+  const isCollab = !!S.user && !mine && (S.postCollab[p.id] || []).indexOf(S.user.id) >= 0;
+  const menuBtn = link && (mine || isCollab) ? `<button class='ib' style='margin-left:auto' data-act='nr-menu' data-id='${esc(p.id)}' aria-label='More' title='More'>${ic('more')}</button>` : '';
+  const menu = link && (mine || isCollab) && S.postMenu === p.id
+    ? (mine
+        ? `<div class='nr-share-menu'><button class='btn' data-act='nr-edit' data-id='${esc(p.id)}'>${ic('pen')}Edit post</button><button class='btn' data-act='nr-pin' data-id='${esc(p.id)}'>${ic('pin')}${pinned ? 'Unpin from profile' : 'Pin to profile'}</button></div>`
+        : `<div class='nr-share-menu'><button class='btn' data-act='collab-leave' data-post='${esc(p.id)}'>Leave collaboration</button></div>`)
     : '';
   const text = p.body ? `<p class='nr-text'>${linkify(p.body)}</p>` : '';
   const bodyBlock = link && p.body ? `<div class='nr-open' data-act='nr-open' data-id='${esc(p.id)}' role='link' tabindex='0'>${text}</div>` : text;
@@ -1315,10 +1318,10 @@ function newsroomComposerHtml() {
     </div>
     ${editing ? '' : `<div class='field' style='margin:0'><span>Tags (existing tags are suggested; Enter creates a new one)</span><input id='nrtag' class='inp' placeholder='e.g. politics' autocomplete='off' maxlength='30'></div>
     <div id='nrTagSug'></div>
-    <div class='tagrow'>${S.nrTags.map(t => `<button class='tagchip' data-act='tag-remove' data-tag='${esc(t)}'>#${esc(t)} ×</button>`).join('')}</div>
+    <div class='tagrow'>${S.nrTags.map(t => `<button class='tagchip' data-act='tag-remove' data-tag='${esc(t)}'>#${esc(t)} ${ic('x')}</button>`).join('')}</div>
     <div class='field' style='margin:0'><span>Invite collaborators (verified creators)</span><input id='nrcollab' class='inp' placeholder='Search creator name or username' autocomplete='off'></div>
     <div id='nrCollabSug'></div>
-    <div class='tagrow'>${S.nrCollab.map(c => `<button class='tagchip' data-act='collab-remove' data-id='${esc(c.id)}'>@${esc(c.handle)} ×</button>`).join('')}</div>`}
+    <div class='tagrow'>${S.nrCollab.map(c => `<button class='tagchip' data-act='collab-remove' data-id='${esc(c.id)}'>@${esc(c.handle)} ${ic('x')}</button>`).join('')}</div>`}
     <div class='bar'><span class='count'>${d.body.length}/2000 · Ctrl+Enter to send</span><button class='btn primary' data-act='nr-post' aria-label='${btn}' title='${btn}'>${ic('send')}<span>${btn}</span></button></div>
   </section>`;
 }
@@ -1427,7 +1430,7 @@ function renderProfileBody() {
   const following = S.readers.has(pr.id);
   const actions = mine
     ? `<button class='btn' data-act='go' data-to='#settings' aria-label='Account settings' title='Account settings'>${ic('cog')}</button>`
-    : S.user ? `<button class='btn${following ? ' is-on' : ' primary'}' data-act='follow-reader' data-id='${pr.id}' aria-pressed='${following}' aria-label='${following ? 'Unfollow' : 'Follow'}' title='${following ? 'Unfollow' : 'Follow'}'>${ic(following ? 'userCheck' : 'userPlus')}</button>` : `<button class='btn primary' data-act='open-auth'>Sign in</button>`;
+    : S.user ? `<button class='btn${following ? ' is-on' : ' primary'}' data-act='follow-reader' data-id='${pr.id}' aria-pressed='${following}' aria-label='${following ? 'Unfollow' : 'Follow'}' title='${following ? 'Unfollow' : 'Follow'}'>${ic(following ? 'userCheck' : 'userPlus')}</button>${following ? `<button class='btn${S.readerNotify[pr.id] ? ' is-on' : ''}' data-act='follow-notify' data-id='${pr.id}' aria-pressed='${!!S.readerNotify[pr.id]}' aria-label='Notify me of new posts' title='Notify me of new posts'>${ic('bell')}</button>` : ''}` : `<button class='btn primary' data-act='open-auth'>Sign in</button>`;
   const myPosts = S.newsroom.filter(x => x.author_id === pr.id);
   const owner = !!S.user && S.user.id === pr.id;
   const tabs = (pr.verified ? [['posts', 'Posts', myPosts.length]] : [])
@@ -2365,11 +2368,19 @@ async function submitNewsroomPost() {
 
 const NOTIF_TEXT = { collab: 'invited you to collaborate on a post', like: 'liked your post', comment: 'commented on your post', reply: 'replied to your comment', follow: 'started following you', new_post: 'posted', bookmark: 'bookmarked your post', repost: 'reposted your post', quote: 'quoted your post' };
 
+async function loadCollabStates(list) {
+  const ids = list.filter(n => n.kind === 'collab' && n.post_id).map(n => n.post_id);
+  if (!ids.length || !S.user) return;
+  const { data } = await SB.from('post_collaborators').select('post_id,status').eq('user_id', S.user.id).in('post_id', ids);
+  (data || []).forEach(r => { S.collabState[r.post_id] = r.status; });
+}
+
 async function loadNotifications() {
   if (!S.user) { S.notifs = []; S.unread = 0; renderSide(); return; }
   const { data } = await SB.from('notifications').select('id,kind,actor_id,post_id,read_at,created_at,message').eq('recipient_id', S.user.id).order('created_at', { ascending: false }).limit(100);
   S.notifs = data || [];
   S.notifActors = await profilesFor(S.notifs.map(n => n.actor_id).filter(Boolean));
+  await loadCollabStates(S.notifs);
   S.unread = S.notifs.filter(n => !n.read_at && notifOn(n.kind)).length;
   renderSide();
   if (S.page === 'notifications') renderNotifications();
@@ -2413,8 +2424,11 @@ function notifHtml(n) {
   const name = a ? (a.display_name || a.handle) : 'Someone';
   const unread = !n.read_at;
   const clickable = !!n.post_id && n.kind !== 'like' && n.kind !== 'follow';
+  const cs = n.kind === 'collab' && n.post_id ? S.collabState[n.post_id] : null;
   const actions = n.kind === 'collab' && n.post_id
-    ? `<div class='row-end' style='justify-content:flex-start;margin-top:8px'><button class='btn primary' data-act='collab-accept' data-post='${esc(n.post_id)}'>Accept</button><button class='btn' data-act='collab-decline' data-post='${esc(n.post_id)}'>Decline</button></div>`
+    ? (cs && cs !== 'pending'
+        ? `<p class='muted small' style='margin:8px 0 0'>${cs === 'accepted' ? 'You accepted this collaboration.' : cs === 'declined' ? 'You declined this collaboration.' : 'You left this collaboration.'}</p>`
+        : (cs === undefined ? '' : `<div class='row-end' style='justify-content:flex-start;margin-top:8px'><button class='btn primary' data-act='collab-accept' data-post='${esc(n.post_id)}'>Accept</button><button class='btn' data-act='collab-decline' data-post='${esc(n.post_id)}'>Decline</button></div>`))
     : '';
   const inner = `<div style='display:flex;gap:12px;align-items:center;min-width:0'>${a ? avatarHtml(a, 'av round') : ''}<div style='min-width:0;flex:1'><div>${n.kind === 'mod' ? esc(n.message || 'Tidewire updated your account.') : `<strong>${esc(name)}</strong> ${esc(NOTIF_TEXT[n.kind] || '')}`}</div><div class='muted small'>${esc(ago(Date.parse(n.created_at)))}</div></div>${unread ? "<span class='udot'></span>" : ''}</div>${actions}`;
   const style = `padding:14px;${unread ? 'background:var(--accent-soft);' : ''}${clickable ? '' : 'cursor:default;'}`;
@@ -2445,7 +2459,7 @@ async function loadAccount() {
   const uid = S.user.id;
   const [p, f, s, rx, idr] = await Promise.all([
     SB.from('profiles').select('*').eq('id', uid).maybeSingle(),
-    SB.from('follows').select('target_kind,target_id').eq('follower_id', uid),
+    SB.from('follows').select('target_kind,target_id,notify').eq('follower_id', uid),
     SB.from('saved_articles').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
     SB.from('reactions').select('article_id,kind').eq('user_id', uid),
     SB.auth.getUserIdentities()
@@ -2454,7 +2468,8 @@ async function loadAccount() {
   S.profile = p.data || null;
   if (S.profile && S.profile.preferences && Object.keys(S.profile.preferences).length) S.prefs = Object.assign({}, S.prefs, S.profile.preferences);
   S.follows = new Set();
-  for (const r of (f.data || [])) { if (r.target_kind === 'outlet') S.follows.add(r.target_id); else S.readers.add(r.target_id); }
+  S.readerNotify = {};
+  for (const r of (f.data || [])) { if (r.target_kind === 'outlet') S.follows.add(r.target_id); else { S.readers.add(r.target_id); S.readerNotify[r.target_id] = !!r.notify; } }
   S.saved = (s.data || []).map(r => ({ id: r.article_id, src: r.outlet_id, title: r.title, url: r.url, t: 0, isNR: r.article_id.indexOf('nr:') === 0 }));
   (rx.data || []).forEach(r => { if (r.kind === 'useful') { if (r.article_id.indexOf('nr:') === 0) S.likedNR.add(r.article_id); else S.liked.add(r.article_id); } });
   const localF = LS.get('follows', []).filter(id => !S.follows.has(id));
@@ -2555,8 +2570,19 @@ async function act(el) {
       const status = el.dataset.act === 'collab-accept' ? 'accepted' : 'declined';
       const { error } = await SB.from('post_collaborators').update({ status }).eq('post_id', el.dataset.post).eq('user_id', S.user.id);
       if (error) return toast(error.message);
+      S.collabState[el.dataset.post] = status;
       toast(status === 'accepted' ? 'Collaboration accepted' : 'Invitation declined');
       await loadPostMeta();
+      renderNotifications();
+      break;
+    }
+    case 'collab-leave': {
+      if (!(await confirmDanger('Leave collaboration', 'Your name is removed from this post. The author can invite you again.', 'Leave'))) break;
+      const { error } = await SB.from('post_collaborators').delete().eq('post_id', el.dataset.post).eq('user_id', S.user.id);
+      if (error) return toast(error.message);
+      S.collabState[el.dataset.post] = 'left';
+      await loadPostMeta();
+      toast('You left the collaboration');
       break;
     }
     case 'tag-add': { addTag(el.dataset.tag); const i = document.getElementById('nrtag'); if (i) i.value = ''; redrawCompose(); break; }
@@ -2732,6 +2758,16 @@ async function act(el) {
     case 'nr-post': await submitNewsroomPost(); break;
     case 'follow-outlet': await toggleOutlet(id); break;
     case 'follow-reader': await toggleReader(id); if (S.page === 'profile') await loadProfile(S.profileId); break;
+    case 'follow-notify': {
+      if (!S.user) return openAuth();
+      const on = !S.readerNotify[id];
+      const { error } = await SB.from('follows').update({ notify: on }).eq('follower_id', S.user.id).eq('target_kind', 'reader').eq('target_id', id);
+      if (error) return toast(error.message);
+      S.readerNotify[id] = on;
+      toast(on ? 'You will be notified of new posts' : 'New post notifications are off');
+      renderProfileBody();
+      break;
+    }
     case 'open-profile': location.hash = '#profile/' + encodeURIComponent(id); break;
     case 'prof-tab': S.profTab = el.dataset.v; break;
     case 'reply': S.replyTo = id; S.rdraft = ''; break;
