@@ -294,6 +294,7 @@ html[data-width=wide] .article{max-width:860px}
 .tagrow{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .tagchip{font-size:.85rem;padding:3px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);border:0;text-decoration:none;cursor:pointer}
 .mgrid .t{touch-action:manipulation}
+.sel{height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:0 10px;width:100%}
 </style>
 </head>
 <body>
@@ -335,9 +336,10 @@ const RELEASES = [
   { version: '1.1', date: '2026-11-23', changes: ['Search fixes, full-page stories, comment replies, Ctrl+Enter to send.', 'Verified badges shown on posts; composer clears after posting.'] }
 ];
 const DEV = { name: 'IzTiger321', url: 'https://iztiger321.github.io/profile/' };
-const TOPICS = [['world','World'],['politics','Politics'],['business','Business'],['tech','Technology']];
-const REGIONS = [['americas','Americas'],['europe','Europe'],['mena','Middle East and North Africa'],['intl','International']];
-const TOPIC = Object.fromEntries(TOPICS);
+let TOPICS = [['world','World'],['politics','Politics'],['business','Business'],['tech','Technology']];
+let REGIONS = [['americas','Americas'],['europe','Europe'],['mena','Middle East and North Africa'],['intl','International']];
+let TOPIC = Object.fromEntries(TOPICS);
+let COUNTRIES = [];
 const PAGE_SIZE = 30;
 const HOUR = 3600000;
 
@@ -416,7 +418,7 @@ const LS = {
 const S = {
   user: null, identities: [], profile: null, devices: [], deviceId: '', feedInfo: null,
   articles: [], failed: 0, loading: true, extra: {},
-  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [], mediaSets: {}, lb: null, lbX: 0, confirmResolve: null, nrTags: [], nrCollab: [], postTags: {}, postCollab: {}, modOk: null, modKey: '', modUser: null, modRestr: [], modOutlets: [], modOutletEdit: null, modResults: [], myModKey: '', notifs: [], notifActors: {}, unread: 0, lastFeed: 0, lastNr: 0, blockNames: {}, captchaTokens: {}, captchaWidgets: {}, installPrompt: null,
+  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [], mediaSets: {}, lb: null, lbX: 0, confirmResolve: null, nrTags: [], nrCollab: [], postTags: {}, postCollab: {}, modOk: null, modKey: '', modUser: null, modRestr: [], modOutlets: [], modOutletEdit: null, modResults: [], myModKey: '', modCats: [], modTags: [], modHealth: null, modCatKind: 'topic', modCatQ: '', modOutletQ: '', modOutletPick: [], modCatEdit: null, modOutletEdit: null, notifs: [], notifActors: {}, unread: 0, lastFeed: 0, lastNr: 0, blockNames: {}, captchaTokens: {}, captchaWidgets: {}, installPrompt: null,
   page: 'news', arg: '', storyUrl: '', nrId: '', lastPage: 'news', outlet: null, profileId: null, prof: null, profTab: 'liked',
   limit: PAGE_SIZE, sel: null, cp: null, social: null, draft: '', replyTo: null, rdraft: '', full: {},
   gq: '', gres: null, fpop: false, sbOpen: false, posting: false, nrDraft: { body: '', media: '', src: '', name: '', kind: 'original', ref: '' },
@@ -563,6 +565,27 @@ async function confirmDanger(title, text, label) {
   return confirmStep('Are you sure?', 'This cannot be undone. Confirm to continue.', label);
 }
 function keepScroll(sel, fn) { const el = document.querySelector(sel); const top = el ? el.scrollTop : 0; fn(); const n = document.querySelector(sel); if (n) n.scrollTop = top; }
+
+async function loadCategories() {
+  const { data, error } = await SB.from('categories').select('kind,key,label,sort_order,active').order('sort_order');
+  if (error || !data) return;
+  S.modCats = data;
+  const act = data.filter(c => c.active).sort((a, b) => a.sort_order - b.sort_order);
+  const topics = act.filter(c => c.kind === 'topic').map(c => [c.key, c.label]);
+  const regions = act.filter(c => c.kind === 'region').map(c => [c.key, c.label]);
+  if (topics.length) { TOPICS = topics; TOPIC = Object.fromEntries(TOPICS); }
+  if (regions.length) REGIONS = regions;
+  COUNTRIES = act.filter(c => c.kind === 'country').map(c => c.label);
+}
+
+async function reloadModOutlets() {
+  const { data } = await SB.from('outlets').select('*').order('name');
+  S.modOutlets = data || [];
+  const active = S.modOutlets.filter(o => o.active).map(o => o.id);
+  let pick = (S.modOutletPick || []).filter(id => active.indexOf(id) >= 0);
+  const rest = active.filter(id => pick.indexOf(id) < 0).sort(() => Math.random() - 0.5);
+  S.modOutletPick = pick.concat(rest).slice(0, 5);
+}
 
 async function loadOutletsDb() {
   const { data, error } = await SB.from('outlets').select('id,name,topic,region,country,url,active').eq('active', true);
@@ -910,10 +933,7 @@ async function loadMod() {
   if (!sess || !sess.session) { renderModPage(); return; }
   const { data, error } = await SB.rpc('admin_key_ok', { p_key: S.modKey });
   S.modOk = !error && data === true;
-  if (S.modOk) {
-    const { data: outlets } = await SB.from('outlets').select('*').order('name');
-    S.modOutlets = outlets || [];
-  }
+  if (S.modOk) { await loadCategories(); await reloadModOutlets(); }
   renderModPage();
 }
 
@@ -955,21 +975,79 @@ function modUserHtml(u) {
   </section>`;
 }
 
-function outletAdminHtml() {
-  const rows = S.modOutlets.map(o => `<div class='idrow'><span class='grow'>${esc(o.name)} <span class='muted small'>${esc(o.topic)} · ${esc(o.region)}${o.active ? '' : ' · removed'}</span></span><button class='btn' data-act='mod-outlet-edit' data-id='${esc(o.id)}'>Edit</button>${o.active ? `<button class='btn danger' data-act='mod-outlet-remove' data-id='${esc(o.id)}'>Remove</button>` : ''}</div>`).join('');
+function outletListHtml() {
+  const q = (S.modOutletQ || '').trim().toLowerCase();
+  let list;
+  if (q) list = S.modOutlets.filter(o => (o.name + ' ' + (o.country || '') + ' ' + o.id).toLowerCase().indexOf(q) >= 0).slice(0, 12);
+  else list = (S.modOutletPick || []).map(id => S.modOutlets.find(o => o.id === id)).filter(Boolean);
+  if (!list.length) return `<p class='muted small'>${q ? 'No outlet matches.' : 'No outlets yet.'}</p>`;
+  return list.map(o => `<div class='idrow'><span class='grow'>${esc(o.name)} <span class='muted small'>${esc(o.topic)} · ${esc(o.region)}${o.country ? ' · ' + esc(o.country) : ''}${o.active ? '' : ' · removed'}</span></span><button class='btn' data-act='mod-outlet-edit' data-id='${esc(o.id)}'>Edit</button>${o.active ? `<button class='btn danger' data-act='mod-outlet-remove' data-id='${esc(o.id)}'>Remove</button>` : ''}</div>`).join('');
+}
+function renderOutletList() { const el = document.getElementById('modOutletList'); if (el) el.innerHTML = outletListHtml(); }
+
+function modOptions(kind, cur) {
+  return (S.modCats || []).filter(c => c.kind === kind && c.active).sort((a, b) => a.sort_order - b.sort_order)
+    .map(c => `<option value='${esc(c.key)}' ${c.key === cur ? 'selected' : ''}>${esc(c.label)}</option>`).join('');
+}
+
+function outletFormHtml() {
   const e = S.modOutletEdit || {};
-  const sel = (id, opts, cur) => `<select id='${id}' style='height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:0 10px'>${opts.map(([v, l]) => `<option value='${v}' ${cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-  return `${rows || `<p class='muted small'>No outlets.</p>`}
-    <h2 class='sub'>${e.id ? 'Edit outlet' : 'Add outlet'}</h2>
+  const selStyle = "height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:0 10px;width:100%";
+  const countries = (S.modCats || []).filter(c => c.kind === 'country' && c.active).map(c => `<option value='${esc(c.label)}'>`).join('');
+  return `<h2 class='sub'>${e.id ? 'Edit outlet' : 'Add outlet'}</h2>
     <label class='field'><span>ID (lowercase letters and numbers)</span><input id='oId' class='inp' value='${esc(e.id || '')}' ${e.id ? 'readonly' : ''}></label>
     <label class='field'><span>Name</span><input id='oName' class='inp' value='${esc(e.name || '')}'></label>
-    <label class='field'><span>Topic</span>${sel('oTopic', TOPICS, e.topic || 'world')}</label>
-    <label class='field'><span>Region</span>${sel('oRegion', REGIONS, e.region || 'intl')}</label>
-    <label class='field'><span>Country</span><input id='oCountry' class='inp' value='${esc(e.country || '')}'></label>
+    <label class='field'><span>Topic</span><select id='oTopic' style='${selStyle}'>${modOptions('topic', e.topic || '')}</select></label>
+    <label class='field'><span>Region</span><select id='oRegion' style='${selStyle}'>${modOptions('region', e.region || '')}</select></label>
+    <label class='field'><span>Country (type to search)</span><input id='oCountry' class='inp' list='countryList' value='${esc(e.country || '')}' autocomplete='off'><datalist id='countryList'>${countries}</datalist></label>
     <label class='field'><span>Website</span><input id='oUrl' class='inp' value='${esc(e.url || '')}' placeholder='https://...'></label>
     <label class='field'><span>Feed address (RSS)</span><input id='oFeed' class='inp' value='${esc(e.feed_url || '')}' placeholder='https://...'></label>
     <label class='toggle'><span>Active</span><input id='oActive' type='checkbox' ${e.active === false ? '' : 'checked'}></label>
     <div class='row-end'><button class='btn primary' data-act='mod-outlet-save'>Save outlet</button>${e.id ? `<button class='btn' data-act='mod-outlet-new'>New outlet</button>` : ''}</div>`;
+}
+
+function healthHtml() {
+  if (!S.modHealth) return '';
+  const cutoff = Date.now() - 60 * 86400000;
+  const rows = S.modHealth.results.filter(r => r.status !== 'ok' || !r.last || Date.parse(r.last) < cutoff)
+    .sort((a, b) => String(a.last || '').localeCompare(String(b.last || '')));
+  return `<p class='muted small' style='margin:0 0 8px'>${S.modHealth.results.length} feeds checked ${esc(when(Date.parse(S.modHealth.checkedAt)))}. ${rows.length} need attention.</p>`
+    + (rows.map(r => `<div class='idrow'><span class='grow'>${esc(r.name)} <span class='muted small'>${r.last ? esc(when(Date.parse(r.last))) : 'no date'} · ${esc(r.status)}</span></span><button class='btn' data-act='mod-outlet-edit' data-id='${esc(r.id)}'>Edit</button><button class='btn danger' data-act='mod-outlet-remove' data-id='${esc(r.id)}'>Remove</button></div>`).join('')
+      || `<p class='muted small'>All feeds look active.</p>`);
+}
+
+function catListHtml() {
+  const q = (S.modCatQ || '').trim().toLowerCase();
+  const list = (S.modCats || []).filter(c => c.kind === S.modCatKind && (!q || (c.label + ' ' + c.key).toLowerCase().indexOf(q) >= 0))
+    .sort((a, b) => a.label.localeCompare(b.label)).slice(0, q ? 40 : 8);
+  if (!list.length) return `<p class='muted small'>No ${esc(S.modCatKind)} found.</p>`;
+  return list.map(c => `<div class='idrow'><span class='grow'>${esc(c.label)} <span class='muted small'>${esc(c.key)}${c.active ? '' : ' · removed'}</span></span><button class='btn' data-act='mod-cat-edit' data-kind='${esc(c.kind)}' data-key='${esc(c.key)}'>Edit</button>${c.active ? `<button class='btn danger' data-act='mod-cat-remove' data-kind='${esc(c.kind)}' data-key='${esc(c.key)}'>Remove</button>` : ''}</div>`).join('');
+}
+function renderCatList() { const el = document.getElementById('modCatList'); if (el) el.innerHTML = catListHtml(); }
+
+function catFormHtml() {
+  const e = S.modCatEdit || {};
+  const kind = e.kind || S.modCatKind;
+  const selStyle = "height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:0 10px;width:100%";
+  return `<h2 class='sub'>${e.key ? 'Edit' : 'Add'} ${esc(kind)}</h2>
+    <label class='field'><span>Type</span><select id='cKind' style='${selStyle}'>${['topic', 'region', 'country'].map(k => `<option value='${k}' ${k === kind ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+    <label class='field'><span>Key (lowercase letters, numbers, dashes; blank = made from the name)</span><input id='cKey' class='inp' value='${esc(e.key || '')}' ${e.key ? 'readonly' : ''}></label>
+    <label class='field'><span>Name shown in the app</span><input id='cLabel' class='inp' value='${esc(e.label || '')}'></label>
+    <label class='toggle'><span>Active</span><input id='cActive' type='checkbox' ${e.active === false ? '' : 'checked'}></label>
+    <div class='row-end'><button class='btn primary' data-act='mod-cat-save'>Save</button>${e.key ? `<button class='btn' data-act='mod-cat-new'>New</button>` : ''}</div>`;
+}
+
+function tagListHtml() {
+  if (!(S.modTags || []).length) return `<p class='muted small'>Search to find a tag.</p>`;
+  return S.modTags.map(t => `<div class='idrow'><span class='grow'>#${esc(t.name)} <span class='muted small'>${t.uses} uses</span></span><button class='btn danger' data-act='mod-tag-delete' data-tag='${esc(t.name)}'>Delete</button></div>`).join('');
+}
+function renderTagList() { const el = document.getElementById('modTagList'); if (el) el.innerHTML = tagListHtml(); }
+async function searchTags(q) {
+  const term = (q || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!term) { S.modTags = []; renderTagList(); return; }
+  const { data } = await SB.from('tags').select('name,uses').like('name', term + '%').order('uses', { ascending: false }).limit(20);
+  S.modTags = data || [];
+  renderTagList();
 }
 
 function renderModPage() {
@@ -983,14 +1061,31 @@ function renderModPage() {
       <div id='modResults' style='margin-top:8px'>${S.modResults.map(a => `<div class='idrow'><span class='grow'>${esc(a.display_name || a.handle)} <span class='muted small'>@${esc(a.handle)}</span></span><button class='btn' data-act='mod-open' data-id='${esc(a.id)}'>Open</button></div>`).join('')}</div>
     </section>
     ${S.modUser ? modUserHtml(S.modUser) : ''}
-    <section class='sgroup'><h2>Posts and comments</h2>
+    <section class='sgroup'><h2>Remove a post or comment</h2>
+      <label class='field'><span>Paste the post or comment link</span><input id='modLink' class='inp' placeholder='https://iztiger-tidewire.vercel.app/#nr/...'></label>
       <label class='field'><span>Reason (shown to the user)</span><input id='modReason' class='inp' maxlength='200' placeholder='e.g. spam'></label>
-      <label class='field'><span>Post ID</span><input id='modPostId' class='inp' placeholder='Paste the post ID'></label>
-      <div class='row-end' style='justify-content:flex-start'><button class='btn danger' data-act='mod-delete-post'>Delete post</button></div>
-      <label class='field'><span>Comment ID</span><input id='modCommentId' class='inp' placeholder='Paste the comment ID'></label>
-      <div class='row-end' style='justify-content:flex-start'><button class='btn danger' data-act='mod-delete-comment'>Delete comment</button></div>
+      <div class='row-end' style='justify-content:flex-start'><button class='btn danger' data-act='mod-delete-link'>Delete</button></div>
     </section>
-    <section class='sgroup'><h2>News sources (outlets)</h2>${outletAdminHtml()}</section>`;
+    <section class='sgroup'><h2>News sources</h2>
+      <input id='modOutletSearch' class='inp' placeholder='Search outlet name or country' autocomplete='off' value='${esc(S.modOutletQ || '')}'>
+      <div id='modOutletList' style='margin-top:8px'>${outletListHtml()}</div>
+      <div style='margin-top:12px'>${outletFormHtml()}</div>
+    </section>
+    <section class='sgroup'><h2>Feed health</h2>
+      <p class='muted small' style='margin:0 0 8px'>Checks every active feed and lists those with no update in 60 days or that can't be reached.</p>
+      <div class='row-end' style='justify-content:flex-start'><button class='btn' data-act='mod-health'>Check feeds</button></div>
+      <div id='modHealthList' style='margin-top:8px'>${healthHtml()}</div>
+    </section>
+    <section class='sgroup'><h2>Topics, regions and countries</h2>
+      <div class='row-end' style='justify-content:flex-start'>${['topic', 'region', 'country'].map(k => `<button class='chip' data-act='mod-cat-kind' data-kind='${k}' aria-pressed='${S.modCatKind === k}'>${k}</button>`).join('')}</div>
+      <input id='modCatSearch' class='inp' placeholder='Search' autocomplete='off' value='${esc(S.modCatQ || '')}' style='margin-top:8px'>
+      <div id='modCatList' style='margin-top:8px'>${catListHtml()}</div>
+      <div style='margin-top:12px'>${catFormHtml()}</div>
+    </section>
+    <section class='sgroup'><h2>Post tags</h2>
+      <input id='modTagSearch' class='inp' placeholder='Search tags' autocomplete='off'>
+      <div id='modTagList' style='margin-top:8px'>${tagListHtml()}</div>
+    </section>`;
 }
 
 let modSearchTimer = null;
@@ -1088,6 +1183,11 @@ function renderStoryFull() {
 function renderNrFull() {
   const main = document.getElementById('main');
   const p = S.newsroom.find(x => x.id === S.nrId);
+  if (S.focusComment) {
+    const fc = S.focusComment;
+    S.focusComment = '';
+    setTimeout(() => { const n = document.getElementById('c-' + fc); if (n) n.scrollIntoView({ block: 'center' }); }, 400);
+  }
   keepScroll('#main', () => {
     main.dataset.key = 'nr|' + S.nrId;
     if (!p) { main.innerHTML = `<div class='narrow'><div style='display:flex;align-items:center;gap:6px;margin-bottom:8px'><button class='ib' data-act='back' aria-label='Back'>${ic('back')}</button><span class='muted small'>${NEWSROOM_NAME}</span></div>${S.nrLoaded ? empty('This report is not available.', 'inbox') : `<div class='skel'></div>`}</div>`; return; }
@@ -1109,7 +1209,7 @@ function commentsSection(key) {
   soc.cm.forEach(c => { const k = c.parent_id || ''; (byParent[k] = byParent[k] || []).push(c); });
   const render = (parentId) => (byParent[parentId] || []).map(c => {
     const box = S.replyTo === c.id && S.user ? `<div class='replybox'><div class='composer small-box'><textarea id='rbody' maxlength='1000' placeholder='Write a reply' aria-label='Write a reply'>${esc(S.rdraft)}</textarea><div class='bar'><span class='count'>Ctrl+Enter to send</span><button class='btn primary' data-act='submit-reply' aria-label='Send reply' title='Send'>${ic('send')}</button><button class='btn' data-act='cancel-reply'>Cancel</button></div></div></div>` : '';
-    return `<div class='c'>${commentHead(c, soc.prof[c.user_id], !!S.user && key.indexOf('nr:') === 0 && (S.newsroom.find(x => 'nr:' + x.id === key) || {}).author_id === S.user.id)}<p class='c-body'>${esc(c.body)}</p><div class='c-acts'>${S.user ? `<button class='link' data-act='reply' data-id='${c.id}' style='display:inline-flex;gap:4px;align-items:center'>${ic('reply')}Reply</button>` : ''}</div>${box}${render(c.id)}</div>`;
+    return `<div class='c' id='c-${c.id}'>${commentHead(c, soc.prof[c.user_id], !!S.user && key.indexOf('nr:') === 0 && (S.newsroom.find(x => 'nr:' + x.id === key) || {}).author_id === S.user.id)}<p class='c-body'>${esc(c.body)}</p><div class='c-acts'>${key.indexOf('nr:') === 0 ? `<button class='link' data-act='comment-link' data-key='${esc(key)}' data-id='${c.id}'>Copy link</button>` : ''}${S.user ? `<button class='link' data-act='reply' data-id='${c.id}' style='display:inline-flex;gap:4px;align-items:center'>${ic('reply')}Reply</button>` : ''}</div>${box}${render(c.id)}</div>`;
   }).join('');
   const body = render('');
   return `${compose}${body || `<p class='muted small'>No comments yet.</p>`}`;
@@ -2523,31 +2623,27 @@ async function act(el) {
       if (error) return toast(error.message);
       await modOpenUser(el.dataset.id); toast('Badge saved'); break;
     }
-    case 'mod-delete-post': {
-      const id = (document.getElementById('modPostId') || { value: '' }).value.trim();
-      if (!id) return toast('Paste a post ID first.');
-      if (!(await confirmDanger('Delete post', 'The post is removed for everyone and the author is notified.', 'Delete post'))) break;
-      const { error } = await SB.rpc('mod_delete_post', { p_post: id, p_reason: (document.getElementById('modReason') || { value: '' }).value.trim() || 'Not stated' });
+    case 'mod-delete-link': {
+      const v = (document.getElementById('modLink') || { value: '' }).value.trim();
+      const pm = v.match(/nr\/([0-9a-f-]{36})/i);
+      const cm = v.match(/[?&]c=([0-9a-f-]{36})/i);
+      if (!pm) return toast('Paste a post or comment link.');
+      if (!(await confirmDanger('Delete', 'The post or comment is removed and the author is notified.', 'Delete'))) break;
+      const { error } = await SB.rpc('mod_delete_link', { p_post: pm[1], p_comment: cm ? cm[1] : null, p_reason: (document.getElementById('modReason') || { value: '' }).value.trim() || 'Not stated' });
       if (error) return toast(error.message);
-      toast('Post deleted'); break;
+      toast('Removed');
+      break;
     }
-    case 'mod-delete-comment': {
-      const id = (document.getElementById('modCommentId') || { value: '' }).value.trim();
-      if (!id) return toast('Paste a comment ID first.');
-      if (!(await confirmDanger('Delete comment', 'The comment is removed and the author is notified.', 'Delete comment'))) break;
-      const { error } = await SB.rpc('mod_delete_comment', { p_comment: id, p_reason: (document.getElementById('modReason') || { value: '' }).value.trim() || 'Not stated' });
-      if (error) return toast(error.message);
-      toast('Comment deleted'); break;
-    }
-    case 'mod-outlet-edit': { S.modOutletEdit = S.modOutlets.find(o => o.id === el.dataset.id) || null; break; }
-    case 'mod-outlet-new': { S.modOutletEdit = null; break; }
+    case 'mod-outlet-edit': { S.modOutletEdit = S.modOutlets.find(o => o.id === el.dataset.id) || null; renderModPage(); break; }
+    case 'mod-outlet-new': { S.modOutletEdit = null; renderModPage(); break; }
     case 'mod-outlet-remove': {
       const o = S.modOutlets.find(x => x.id === el.dataset.id);
       if (!o) break;
       if (!(await confirmDanger('Remove outlet', o.name + ' will stop appearing in News.', 'Remove'))) break;
-      const { error } = await SB.rpc('mod_outlet_save', { p_id: o.id, p_name: o.name, p_topic: o.topic, p_region: o.region, p_country: o.country, p_url: o.url, p_feed: o.feed_url, p_active: false });
+      const { error } = await SB.rpc('mod_outlet_save', { p_id: o.id, p_name: o.name, p_topic: o.topic, p_region: o.region, p_country: o.country || '', p_url: o.url, p_feed: o.feed_url, p_active: false });
       if (error) return toast(error.message);
-      const { data: outlets } = await SB.from('outlets').select('*').order('name'); S.modOutlets = outlets || []; toast('Outlet removed'); break;
+      await reloadModOutlets(); renderModPage(); toast('Outlet removed');
+      break;
     }
     case 'mod-outlet-save': {
       const v = id => (document.getElementById(id) || { value: '' }).value.trim();
@@ -2557,8 +2653,57 @@ async function act(el) {
       if (!(await confirmDanger('Save outlet', 'News will use this feed address from now on.', 'Save'))) break;
       const { error } = await SB.rpc('mod_outlet_save', payload);
       if (error) return toast(error.message);
-      const { data: outlets } = await SB.from('outlets').select('*').order('name'); S.modOutlets = outlets || [];
-      S.modOutletEdit = null; toast('Outlet saved'); break;
+      S.modOutletEdit = null;
+      await reloadModOutlets(); renderModPage(); toast('Outlet saved');
+      break;
+    }
+    case 'mod-health': {
+      const { data: sess } = await SB.auth.getSession();
+      const r = await fetch('/api/feed-health', { headers: { Authorization: 'Bearer ' + (sess && sess.session ? sess.session.access_token : '') } });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return toast(j.error || 'Could not check feeds.');
+      S.modHealth = j;
+      const hl = document.getElementById('modHealthList');
+      if (hl) hl.innerHTML = healthHtml();
+      break;
+    }
+    case 'mod-cat-kind': { S.modCatKind = el.dataset.kind; S.modCatQ = ''; S.modCatEdit = null; renderModPage(); break; }
+    case 'mod-cat-edit': { S.modCatEdit = S.modCats.find(c => c.kind === el.dataset.kind && c.key === el.dataset.key) || null; renderModPage(); break; }
+    case 'mod-cat-new': { S.modCatEdit = null; renderModPage(); break; }
+    case 'mod-cat-save': {
+      const kind = (document.getElementById('cKind') || { value: 'topic' }).value;
+      let key = (document.getElementById('cKey') || { value: '' }).value.trim().toLowerCase();
+      const label = (document.getElementById('cLabel') || { value: '' }).value.trim();
+      const active = (document.getElementById('cActive') || { checked: true }).checked;
+      if (!label) return toast('Enter a name.');
+      if (!key) key = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      if (!/^[a-z0-9-]{1,40}$/.test(key)) return toast('Key: lowercase letters, numbers and dashes only.');
+      const { error } = await SB.rpc('mod_category_save', { p_kind: kind, p_key: key, p_label: label, p_active: active });
+      if (error) return toast(error.message);
+      S.modCatKind = kind; S.modCatEdit = null;
+      await loadCategories(); renderModPage(); toast('Saved');
+      break;
+    }
+    case 'mod-cat-remove': {
+      const c = S.modCats.find(x => x.kind === el.dataset.kind && x.key === el.dataset.key);
+      if (!c) break;
+      if (!(await confirmDanger('Remove ' + c.kind, c.label + ' will stop appearing in pickers and filters.', 'Remove'))) break;
+      const { error } = await SB.rpc('mod_category_save', { p_kind: c.kind, p_key: c.key, p_label: c.label, p_active: false });
+      if (error) return toast(error.message);
+      await loadCategories(); renderModPage(); toast('Removed');
+      break;
+    }
+    case 'mod-tag-delete': {
+      if (!(await confirmDanger('Delete tag', '#' + el.dataset.tag + ' is removed from every post.', 'Delete tag'))) break;
+      const { error } = await SB.rpc('mod_tag_delete', { p_tag: el.dataset.tag });
+      if (error) return toast(error.message);
+      const q = (document.getElementById('modTagSearch') || { value: '' }).value;
+      await searchTags(q); toast('Tag deleted');
+      break;
+    }
+    case 'comment-link': {
+      await copyText(location.origin + location.pathname + '#nr/' + el.dataset.key.slice(3) + '?c=' + el.dataset.id, 'Comment link copied');
+      break;
     }
     case 'ban-signout': await SB.auth.signOut(); location.reload(); break;
     case 'confirm-yes': { const r = S.confirmResolve; S.confirmResolve = null; closeModal(); if (r) r(true); break; }
@@ -2867,6 +3012,9 @@ document.addEventListener('input', e => {
   if (t.id === 'nrbody' || t.id === 'cbody' || t.id === 'rbody') mentionInput(t);
   if (t.id === 'nrtag') tagInput(t.value);
   if (t.id === 'modSearch') modSearch(t.value);
+  if (t.id === 'modOutletSearch') { S.modOutletQ = t.value; renderOutletList(); }
+  if (t.id === 'modCatSearch') { S.modCatQ = t.value; renderCatList(); }
+  if (t.id === 'modTagSearch') searchTags(t.value);
   if (t.id === 'nrcollab') searchCollab(t.value);
   if (t.id === 'outletSearch') renderOutletResults(t.value);
   if (t.id === 'creatorSearch') searchCreators(t.value);
@@ -2924,10 +3072,10 @@ function route() {
   }
   if (page === 'nr') {
     if (arg) {
-      S.nrId = arg; S.storyUrl = ''; S.cp = null; S.replyTo = null; S.gq = ''; S.gres = null; S.social = null;
+      const pr = arg.split('?'); S.focusComment = ((pr[1] || '').match(/c=([0-9a-f-]{36})/i) || [])[1] || ''; S.nrId = pr[0]; S.storyUrl = ''; S.cp = null; S.replyTo = null; S.gq = ''; S.gres = null; S.social = null;
       if (!S.lastPage || S.lastPage.indexOf('nr') === 0) S.lastPage = 'newsroom';
       render();
-      loadSocial('nr:' + arg);
+      loadSocial('nr:' + S.nrId);
       if (!S.nrLoaded) loadNewsroom();
     }
     return;
@@ -2974,7 +3122,7 @@ if (qs.get('s')) location.hash = storyHash(qs.get('s'));
 if (qs.get('n')) location.hash = nrHash(qs.get('n'));
 try {
   checkAccess();
-  loadOutletsDb().then(() => render());
+  loadCategories().then(() => loadOutletsDb()).then(() => render());
   route();
   loadFeeds();
   loadNewsroom();
