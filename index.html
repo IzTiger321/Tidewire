@@ -416,7 +416,7 @@ const LS = {
 const S = {
   user: null, identities: [], profile: null, devices: [], deviceId: '', feedInfo: null,
   articles: [], failed: 0, loading: true, extra: {},
-  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [], mediaSets: {}, lb: null, lbX: 0, confirmResolve: null, nrTags: [], nrCollab: [], postTags: {}, postCollab: {}, modOk: null, modKey: '', modUser: null, modRestr: [], modOutlets: [], modOutletEdit: null, modResults: [], notifs: [], notifActors: {}, unread: 0, lastFeed: 0, lastNr: 0, blockNames: {}, captchaTokens: {}, captchaWidgets: {}, installPrompt: null,
+  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [], mediaSets: {}, lb: null, lbX: 0, confirmResolve: null, nrTags: [], nrCollab: [], postTags: {}, postCollab: {}, modOk: null, modKey: '', modUser: null, modRestr: [], modOutlets: [], modOutletEdit: null, modResults: [], myModKey: '', notifs: [], notifActors: {}, unread: 0, lastFeed: 0, lastNr: 0, blockNames: {}, captchaTokens: {}, captchaWidgets: {}, installPrompt: null,
   page: 'news', arg: '', storyUrl: '', nrId: '', lastPage: 'news', outlet: null, profileId: null, prof: null, profTab: 'liked',
   limit: PAGE_SIZE, sel: null, cp: null, social: null, draft: '', replyTo: null, rdraft: '', full: {},
   gq: '', gres: null, fpop: false, sbOpen: false, posting: false, nrDraft: { body: '', media: '', src: '', name: '', kind: 'original', ref: '' },
@@ -903,12 +903,13 @@ function showBanPage(reason, byNetwork) {
 }
 
 async function loadMod() {
-  S.modOk = null;
   S.modKey = S.arg || '';
+  S.modOk = null;
   renderModPage();
-  if (!S.user) { S.modOk = false; renderModPage(); return; }
-  const { data } = await SB.rpc('admin_key_ok', { p_key: S.modKey });
-  S.modOk = data === true;
+  const { data: sess } = await SB.auth.getSession();
+  if (!sess || !sess.session) { renderModPage(); return; }
+  const { data, error } = await SB.rpc('admin_key_ok', { p_key: S.modKey });
+  S.modOk = !error && data === true;
   if (S.modOk) {
     const { data: outlets } = await SB.from('outlets').select('*').order('name');
     S.modOutlets = outlets || [];
@@ -1008,6 +1009,7 @@ function modSearch(q) {
 
 function renderSide() {
   const items = [['news', 'News', 'newspaper'], ['newsroom', NEWSROOM_NAME, 'inbox'], ['notifications', 'Notifications', 'bell'], ['outlets', 'Outlets', 'globe'], ['profile', 'Profile', 'user'], ['settings', 'Settings', 'cog']];
+  if (S.myModKey) items.push(['mod', 'Moderation', 'shield']);
   const acct = S.user && S.profile
     ? `<button class='chipacct' data-act='go' data-to='#profile/${esc(S.profile.handle)}'>${avatarHtml(S.profile, 'av round')}<span style='min-width:0;flex:1'><span style='display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600'>${esc(S.profile.display_name || 'Reader')}</span><span class='muted small'>@${esc(S.profile.handle)}</span></span></button>`
     : `<button class='btn primary wide' data-act='open-auth'>Sign in</button>`;
@@ -1018,7 +1020,7 @@ function renderSide() {
   };
   document.getElementById('side').innerHTML = `
     <div class='sb-head'><span class='logo'><img src='${LOGO_URL}' alt='Tidewire' style='width:100%;height:100%;object-fit:cover;border-radius:9px'></span><div style='min-width:0'><div class='brand-name'>Tidewire</div><div class='brand-sub'>Live news and the Newsroom</div></div></div>
-    <nav class='nav' aria-label='Pages'>${items.map(([k, l, i]) => `<button data-act='go' data-to='${k === 'profile' && S.profile ? '#profile/' + esc(S.profile.handle) : '#' + k}' aria-current='${cur(k)}'>${ic(i)}<span>${esc(l)}${k === 'notifications' && S.unread ? ' (' + S.unread + ')' : ''}</span></button>`).join('')}</nav>
+    <nav class='nav' aria-label='Pages'>${items.map(([k, l, i]) => `<button data-act='go' data-to='${k === 'profile' && S.profile ? '#profile/' + esc(S.profile.handle) : k === 'mod' ? '#mod/' + esc(S.myModKey) : '#' + k}' aria-current='${cur(k)}'>${ic(i)}<span>${esc(l)}${k === 'notifications' && S.unread ? ' (' + S.unread + ')' : ''}</span></button>`).join('')}</nav>
     <div class='side-foot'>${acct}</div>`;
 }
 
@@ -2366,6 +2368,8 @@ async function loadAccount() {
   await registerDevice();
   await loadPrivacy();
   await loadAuthorFlag();
+  const mk = await SB.rpc('my_mod_key');
+  S.myModKey = (!mk.error && mk.data) ? mk.data : '';
   applyPrefs();
   if (!consentOn('privacy_notice') || (S.consents.privacy_notice && S.consents.privacy_notice.policy_version !== POLICY_VERSION)) gateModal();
 }
@@ -2958,7 +2962,7 @@ SB.auth.onAuthStateChange((event, session) => {
       if (S.page === 'profile') return loadProfile(S.profileId);
       if (S.page === 'settings') return loadSettings();
       return null;
-    }).then(() => { if (event === 'SIGNED_IN') toast('Signed in'); render(); loadNotifications(); if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') { loadFeeds(); loadNewsroom(); } });
+    }).then(() => { if (S.page === 'mod') loadMod(); if (event === 'SIGNED_IN') toast('Signed in'); render(); loadNotifications(); if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') { loadFeeds(); loadNewsroom(); } });
   }, 0);
 });
 
