@@ -269,6 +269,29 @@ html[data-width=wide] .article{max-width:860px}
 .nr-ref{border-left:3px solid var(--line);padding:6px 10px;margin:6px 0;border-radius:8px;background:var(--surface-2)}
 .nr-open{cursor:pointer}
 .nr-open:hover .nr-text{color:var(--accent)}
+.mgrid{display:grid;gap:4px;border-radius:12px;overflow:hidden;margin:8px 0;grid-auto-rows:min(34vh,240px)}
+.mgrid.n1{grid-template-columns:1fr;grid-auto-rows:auto}
+.mgrid.n2{grid-template-columns:1fr 1fr}
+.mgrid.n3{grid-template-columns:2fr 1fr}
+.mgrid.n3 .t0{grid-row:1 / span 2}
+.mgrid.n4{grid-template-columns:1fr 1fr}
+.mgrid .t{position:relative;background:var(--surface-2);overflow:hidden;cursor:pointer;min-height:0;min-width:0}
+.mgrid .t img,.mgrid .t video{width:100%;height:100%;object-fit:cover;display:block}
+.mgrid.n1 .t img,.mgrid.n1 .t video{object-fit:contain;max-height:min(60vh,420px);height:auto}
+.mgrid .play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center;pointer-events:none}
+.mgrid .play svg{width:20px;height:20px;fill:currentColor;stroke:none}
+.mgrid .more-count{position:absolute;inset:0;background:rgba(0,0,0,.5);color:#fff;display:grid;place-items:center;font-size:1.6rem;font-weight:700}
+.lb{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.92);touch-action:pan-y}
+.lb[hidden]{display:none}
+.lb-stage{position:absolute;inset:0;display:grid;place-items:center;padding:56px}
+.lb-media{max-width:100%;max-height:100%;object-fit:contain}
+.lb-close,.lb-nav{position:absolute;width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;display:grid;place-items:center;cursor:pointer}
+.lb-close{top:12px;right:12px}
+.lb-nav{top:50%;transform:translateY(-50%)}
+.lb-prev{left:10px}
+.lb-next{right:10px}
+.lb-count{position:absolute;bottom:14px;left:0;right:0;text-align:center;color:#fff;font-size:.9rem}
+.lb .ic{width:22px;height:22px}
 </style>
 </head>
 <body>
@@ -391,7 +414,7 @@ const LS = {
 const S = {
   user: null, identities: [], profile: null, devices: [], deviceId: '', feedInfo: null,
   articles: [], failed: 0, loading: true, extra: {},
-  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [], notifs: [], notifActors: {}, unread: 0, lastFeed: 0, lastNr: 0, blockNames: {}, captchaTokens: {}, captchaWidgets: {}, installPrompt: null,
+  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [], mediaSets: {}, lb: null, lbX: 0, notifs: [], notifActors: {}, unread: 0, lastFeed: 0, lastNr: 0, blockNames: {}, captchaTokens: {}, captchaWidgets: {}, installPrompt: null,
   page: 'news', arg: '', storyUrl: '', nrId: '', lastPage: 'news', outlet: null, profileId: null, prof: null, profTab: 'liked',
   limit: PAGE_SIZE, sel: null, cp: null, social: null, draft: '', replyTo: null, rdraft: '', full: {},
   gq: '', gres: null, fpop: false, sbOpen: false, posting: false, nrDraft: { body: '', media: '', src: '', name: '', kind: 'original', ref: '' },
@@ -440,6 +463,8 @@ const P = {
   pin: '<path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3H7l3-3-1-6z"/>',
   repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
   quote: '<path d="M7 17h3l2-4V7H6v6h3z"/><path d="M14 17h3l2-4V7h-6v6h3z"/>',
+  forward: '<path d="m9 18 6-6-6-6"/>',
+  play: '<path d="M8 5v14l11-7z"/>',
   bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
   up: '<path d="m18 15-6-6-6 6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
@@ -598,12 +623,73 @@ function card(a) {
   </div>`;
 }
 
-function mediaHtml(urls) {
-  return (urls || []).map(u => {
-    if (/\.(mp4|webm|mov|m4v|ogg)(\?|#|$)/i.test(u)) return `<video class='nr-media' src='${esc(u)}' controls preload='metadata' playsinline></video>`;
-    if (/\.(png|jpe?g|gif|webp|avif|bmp|svg)(\?|#|$)/i.test(u)) return `<img class='nr-media' src='${esc(u)}' alt='' loading='lazy' referrerpolicy='no-referrer'>`;
-    return `<a class='nr-link' href='${esc(u)}' target='_blank' rel='noopener noreferrer'>${esc(u)}</a>`;
-  }).join('');
+function isVideoUrl(u) { return /\.(mp4|webm|mov|m4v|ogg)(\?|#|$)/i.test(u || ''); }
+
+function mediaTileHtml(u, i, key, more) {
+  const inner = isVideoUrl(u)
+    ? `<video src='${esc(u)}' muted playsinline preload='metadata'></video><span class='play'>${ic('play')}</span>`
+    : `<img src='${esc(u)}' alt='' loading='lazy' referrerpolicy='no-referrer'>`;
+  return `<div class='t t${i}' data-act='media-open' data-key='${esc(key)}' data-i='${i}' role='button' tabindex='0' aria-label='Open media'>${inner}${more ? `<span class='more-count'>+${more}</span>` : ''}</div>`;
+}
+
+function mediaHtml(urls, key) {
+  if (!urls || !urls.length) return '';
+  const k = key || ('m' + hash(urls.join('|')));
+  S.mediaSets[k] = urls;
+  const n = Math.min(urls.length, 4);
+  const extra = urls.length > 4 ? urls.length - 4 : 0;
+  return `<div class='mgrid n${n}'>${urls.slice(0, 4).map((u, i) => mediaTileHtml(u, i, k, i === 3 ? extra : 0)).join('')}</div>`;
+}
+
+// lightbox: enlarge, slide between media, arrows, swipe, Escape
+function lightboxEl() {
+  let el = document.getElementById('lightbox');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'lightbox';
+    el.className = 'lb';
+    el.hidden = true;
+    document.body.appendChild(el);
+    el.addEventListener('click', function (e) { if (e.target === el || (e.target.classList && e.target.classList.contains('lb-stage'))) closeLightbox(); });
+    el.addEventListener('touchstart', function (e) { S.lbX = e.touches[0].clientX; }, { passive: true });
+    el.addEventListener('touchend', function (e) { const dx = e.changedTouches[0].clientX - S.lbX; if (Math.abs(dx) > 40) stepLightbox(dx < 0 ? 1 : -1); });
+  }
+  return el;
+}
+
+function openLightbox(urls, i) {
+  if (!urls || !urls.length) return;
+  S.lb = { urls, i: Math.max(0, Math.min(i || 0, urls.length - 1)) };
+  lightboxEl().hidden = false;
+  renderLightbox();
+}
+
+function closeLightbox() {
+  const el = document.getElementById('lightbox');
+  if (el) { el.hidden = true; el.innerHTML = ''; }
+  S.lb = null;
+}
+
+function stepLightbox(d) {
+  if (!S.lb) return;
+  const n = S.lb.urls.length;
+  S.lb.i = (S.lb.i + d + n) % n;
+  renderLightbox();
+}
+
+function renderLightbox() {
+  const el = lightboxEl();
+  if (!S.lb) return;
+  const { urls, i } = S.lb;
+  const u = urls[i];
+  const media = isVideoUrl(u)
+    ? `<video src='${esc(u)}' controls autoplay playsinline class='lb-media'></video>`
+    : `<img src='${esc(u)}' alt='' class='lb-media' referrerpolicy='no-referrer'>`;
+  const multi = urls.length > 1;
+  el.innerHTML = `<button class='lb-close' data-act='lb-close' aria-label='Close' title='Close'>${ic('x')}</button>
+    ${multi ? `<button class='lb-nav lb-prev' data-act='lb-prev' aria-label='Previous'>${ic('back')}</button><button class='lb-nav lb-next' data-act='lb-next' aria-label='Next'>${ic('forward')}</button>` : ''}
+    <div class='lb-stage'>${media}</div>
+    ${multi ? `<div class='lb-count'>${i + 1} / ${urls.length}</div>` : ''}`;
 }
 
 function refHtml(p) {
@@ -637,7 +723,7 @@ function postCoreHtml(p, link) {
     : '';
   const text = p.body ? `<p class='nr-text'>${linkify(p.body)}</p>` : '';
   const bodyBlock = link && p.body ? `<div class='nr-open' data-act='nr-open' data-id='${esc(p.id)}' role='link' tabindex='0'>${text}</div>` : text;
-  return `<div class='nr-author'>${who}${menuBtn}</div>${menu}${bodyBlock}${mediaHtml(p.media_urls)}`;
+  return `<div class='nr-author'>${who}${menuBtn}</div>${menu}${bodyBlock}${mediaHtml(p.media_urls, p.id)}`;
 }
 
 function actionsHtml(p, detail) {
@@ -891,11 +977,18 @@ function shortUrl(u) {
   }
 }
 
+function mediaThumbHtml(u) {
+  const box = 'width:56px;height:56px;object-fit:cover;border-radius:8px;background:var(--surface-2);flex:none';
+  return isVideoUrl(u)
+    ? `<video src='${esc(u)}' muted playsinline preload='metadata' style='${box}'></video>`
+    : `<img src='${esc(u)}' alt='' loading='lazy' referrerpolicy='no-referrer' style='${box}'>`;
+}
+
 function mediaListHtml() {
   const list = S.nrMedia || [];
   if (!list.length) return `<p class='muted small' style='margin:4px 0 0'>No media yet.</p>`;
   return list.map((u, i) => `<div class='idrow'>
-      <span class='grow' title='${esc(u)}'>${i + 1}. ${esc(shortUrl(u))}</span>
+      <span class='grow' title='${esc(u)}' style='display:flex;align-items:center;gap:10px;min-width:0'>${mediaThumbHtml(u)}<span class='muted small'>${i + 1}</span></span>
       <button class='ib' data-act='nr-media-up' data-i='${i}' aria-label='Move up' title='Move up' ${i === 0 ? 'disabled' : ''}>${ic('up')}</button>
       <button class='ib' data-act='nr-media-down' data-i='${i}' aria-label='Move down' title='Move down' ${i === list.length - 1 ? 'disabled' : ''}>${ic('down')}</button>
       <button class='ib' data-act='nr-media-remove' data-i='${i}' aria-label='Remove media' title='Remove media'>${ic('x')}</button>
@@ -2061,6 +2154,10 @@ async function act(el) {
     case 'nr-delete': { if (!confirm('Delete this post?')) break; const { error } = await SB.from('newsroom_posts').delete().eq('id', id).eq('author_id', S.user.id); if (error) return toast(error.message); toast('Deleted'); await loadNewsroom(); break; }
     case 'nr-pin': { S.postMenu = null; const on = !!S.profile && S.profile.pinned_post_id === id; const val = on ? null : id; const { error } = await SB.from('profiles').update({ pinned_post_id: val }).eq('id', S.user.id); if (error) return toast(error.message); S.profile = Object.assign({}, S.profile, { pinned_post_id: val }); toast(on ? 'Unpinned' : 'Pinned to your profile'); break; }
     case 'nr-open': location.hash = nrHash(id); break;
+    case 'media-open': openLightbox(S.mediaSets[el.dataset.key] || [], Number(el.dataset.i)); break;
+    case 'lb-close': closeLightbox(); break;
+    case 'lb-prev': stepLightbox(-1); break;
+    case 'lb-next': stepLightbox(1); break;
     case 'notif-open': location.hash = nrHash(id); break;
     case 'nr-repost': await repostPost(id); break;
     case 'nr-quote': location.hash = '#compose/quote/' + id; break;
@@ -2341,6 +2438,11 @@ document.addEventListener('input', e => {
 });
 
 document.addEventListener('keydown', e => {
+  if (S.lb) {
+    if (e.key === 'Escape') { closeLightbox(); return; }
+    if (e.key === 'ArrowLeft') { stepLightbox(-1); return; }
+    if (e.key === 'ArrowRight') { stepLightbox(1); return; }
+  }
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target && e.target.id) {
     const map = { nrbody: 'nr-post', cbody: 'submit-comment', rbody: 'submit-reply' };
     const act = map[e.target.id];
