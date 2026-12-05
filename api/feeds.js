@@ -1,8 +1,12 @@
-// api/feeds.js
-// Tidewire feed proxy: fetches allow-listed news feeds and returns normalised items.
-// Vercel Node.js function. No dependencies. Only feeds in FEEDS can be requested.
+// Tidewire feed proxy: fetches the active outlet feeds and returns normalised items.
+// The outlet list is stored in the database (managed on the moderation page).
+// A built-in fallback list is used only if the database cannot be reached.
+// Vercel Node.js function. No dependencies.
 
-const FEEDS = {
+const SUPABASE_URL = 'https://wxpgbvkhmpouqsxiyeiq.supabase.co';
+const ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind4cGdidmtobXBvdXFzeGl5ZWlxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUyODg0ODMsImV4cCI6MjExMDg2NDQ4M30.Q2f5gFUWUUASjBwTak7E5cpdAd07njDEJJDEUALJG6w';
+
+const FALLBACK_FEEDS = {
   buenosaires: 'https://www.batimes.com.ar/feed',
   euractiv: 'https://www.euractiv.com/feed/',
   geopolitical: 'https://geopoliticaleconomy.com/feed/',
@@ -68,6 +72,24 @@ const FEEDS = {
 const TIMEOUT_MS = 8000;
 const MAX_ITEMS = 20;
 const MAX_IDS_PER_REQUEST = 12;
+let feedCache = null;
+let feedCacheAt = 0;
+
+async function currentFeeds() {
+  if (feedCache && Date.now() - feedCacheAt < 10 * 60 * 1000) return feedCache;
+  try {
+    const r = await fetch(SUPABASE_URL + '/rest/v1/outlets?select=id,feed_url&active=eq.true', {
+      headers: { apikey: ANON_KEY, Authorization: 'Bearer ' + ANON_KEY }
+    });
+    if (r.ok) {
+      const rows = await r.json();
+      const map = {};
+      rows.forEach(x => { if (x.id && x.feed_url) map[x.id] = x.feed_url; });
+      if (Object.keys(map).length) { feedCache = map; feedCacheAt = Date.now(); return map; }
+    }
+  } catch (e) {}
+  return feedCache || FALLBACK_FEEDS;
+}
 
 function decodeEntities(s) {
   return s
@@ -113,11 +135,11 @@ function parseFeed(xml) {
   return items;
 }
 
-async function loadFeed(id) {
+async function loadFeed(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const r = await fetch(FEEDS[id], {
+    const r = await fetch(url, {
       headers: { 'user-agent': 'Tidewire/2.0 (news reader)', accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.8' },
       signal: ctrl.signal
     });
@@ -135,15 +157,17 @@ module.exports = async (req, res) => {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   if (req.method !== 'GET') return res.status(405).end(JSON.stringify({ error: 'Method not allowed' }));
 
+  const FEEDS = await currentFeeds();
+
   if (req.query && req.query.info) {
-    res.setHeader('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=604800');
+    res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=3600');
     return res.status(200).end(JSON.stringify({ feeds: FEEDS }));
   }
 
   const ids = String((req.query && req.query.ids) || '')
     .split(',').map(s => s.trim()).filter(id => Object.prototype.hasOwnProperty.call(FEEDS, id))
     .slice(0, MAX_IDS_PER_REQUEST);
-  const results = await Promise.all(ids.map(loadFeed));
+  const results = await Promise.all(ids.map(id => loadFeed(FEEDS[id])));
   const feeds = {};
   ids.forEach((id, i) => { feeds[id] = results[i]; });
 
