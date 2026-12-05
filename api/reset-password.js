@@ -1,5 +1,5 @@
 // Tidewire password reset with a recovery code (no email).
-// The service-role key is read from SUPABASE_SERVICE_ROLE_KEY in Vercel. Never commit it.
+// The Supabase secret key is read from SUPABASE_SECRET_KEY in Vercel (falls back to SUPABASE_SERVICE_ROLE_KEY). Never commit it.
 // The code is checked by the verify_recovery() database function, which allows 5 tries.
 
 const { createClient } = require('@supabase/supabase-js');
@@ -11,7 +11,7 @@ module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') return res.status(405).end(JSON.stringify({ error: 'Method not allowed' }));
 
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+  const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
   if (!key) return res.status(500).end(JSON.stringify({ error: 'Password reset is not configured.' }));
 
   let body = req.body;
