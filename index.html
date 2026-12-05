@@ -917,14 +917,14 @@ function commentsSection(key) {
   soc.cm.forEach(c => { const k = c.parent_id || ''; (byParent[k] = byParent[k] || []).push(c); });
   const render = (parentId) => (byParent[parentId] || []).map(c => {
     const box = S.replyTo === c.id && S.user ? `<div class='replybox'><div class='composer small-box'><textarea id='rbody' maxlength='1000' placeholder='Write a reply' aria-label='Write a reply'>${esc(S.rdraft)}</textarea><div class='bar'><span class='count'>Ctrl+Enter to send</span><button class='btn primary' data-act='submit-reply' aria-label='Send reply' title='Send'>${ic('send')}</button><button class='btn' data-act='cancel-reply'>Cancel</button></div></div></div>` : '';
-    return `<div class='c'>${commentHead(c, soc.prof[c.user_id])}<p class='c-body'>${esc(c.body)}</p><div class='c-acts'>${S.user ? `<button class='link' data-act='reply' data-id='${c.id}' style='display:inline-flex;gap:4px;align-items:center'>${ic('reply')}Reply</button>` : ''}</div>${box}${render(c.id)}</div>`;
+    return `<div class='c'>${commentHead(c, soc.prof[c.user_id], !!S.user && key.indexOf('nr:') === 0 && (S.newsroom.find(x => 'nr:' + x.id === key) || {}).author_id === S.user.id)}<p class='c-body'>${esc(c.body)}</p><div class='c-acts'>${S.user ? `<button class='link' data-act='reply' data-id='${c.id}' style='display:inline-flex;gap:4px;align-items:center'>${ic('reply')}Reply</button>` : ''}</div>${box}${render(c.id)}</div>`;
   }).join('');
   const body = render('');
   return `${compose}${body || `<p class='muted small'>No comments yet.</p>`}`;
 }
-function commentHead(c, p) {
+function commentHead(c, p, mod) {
   const who = p || { id: c.user_id, handle: 'reader', display_name: 'Reader' };
-  const mineC = S.user && S.user.id === c.user_id;
+  const mineC = !!S.user && (S.user.id === c.user_id || !!mod);
   return `<div class='c-head'><span class='av round' style='width:28px;height:28px'>${who.avatar_url ? `<img src='${esc(who.avatar_url)}' alt=''>` : PERSON}</span><button class='link' data-act='open-profile' data-id='${esc(who.handle)}'>${esc(who.display_name || 'Reader')}</button>${who.verified ? VF : ''}<span class='muted'>@${esc(who.handle)} \u00b7 ${ago(Date.parse(c.created_at))}</span>${mineC ? `<button class='link danger' data-act='del-comment' data-id='${c.id}' aria-label='Delete comment'>${ic('trash')}</button>` : ''}</div>`;
 }
 
@@ -2156,6 +2156,7 @@ async function act(el) {
     case 'nr-open': location.hash = nrHash(id); break;
     case 'media-open': openLightbox(S.mediaSets[el.dataset.key] || [], Number(el.dataset.i)); break;
     case 'lb-close': closeLightbox(); break;
+    case 'leave-go': { const u = el.dataset.url; closeModal(); window.open(u, '_blank', 'noopener'); break; }
     case 'lb-prev': stepLightbox(-1); break;
     case 'lb-next': stepLightbox(1); break;
     case 'notif-open': location.hash = nrHash(id); break;
@@ -2373,6 +2374,28 @@ function refreshAfter(action) {
   if (S.page === 'profile' && action !== 'open-profile') loadProfile(S.profileId);
   if (['follow-outlet', 'save', 'like', 'follow-reader'].indexOf(action) >= 0 && S.user) loadAccount().then(render);
 }
+
+function showLeaveModal(url) {
+  let host = '';
+  try { host = new URL(url).hostname; } catch (e) {}
+  modal(`<div class='mcard'>
+    <h2>Leave Tidewire?</h2>
+    <p class='muted small' style='margin:0 0 10px'>This link opens <strong>${esc(host)}</strong>, a website outside Tidewire. Check the address before you continue.</p>
+    <p class='small' style='word-break:break-all;background:var(--surface-2);padding:10px;border-radius:10px;margin:0 0 14px'>${esc(url)}</p>
+    <div class='row-end'><button class='btn' data-act='close-modal'>Cancel</button><button class='btn primary' data-act='leave-go' data-url='${esc(url)}'>Continue</button></div>
+  </div>`);
+}
+
+document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('a[href]');
+  if (!a || a.target !== '_blank') return;
+  let url;
+  try { url = new URL(a.href, location.href); } catch (err) { return; }
+  if (url.origin === location.origin) return;
+  e.preventDefault();
+  e.stopPropagation();
+  showLeaveModal(url.href);
+}, true);
 
 document.addEventListener('click', async e => {
   if (e.target.id === 'modal') return closeModal();
