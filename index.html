@@ -293,6 +293,7 @@ html[data-width=wide] .article{max-width:860px}
 .lb .ic{width:22px;height:22px}
 .tagrow{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .tagchip{font-size:.85rem;padding:3px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);border:0;text-decoration:none;cursor:pointer}
+.mgrid .t{touch-action:manipulation}
 </style>
 </head>
 <body>
@@ -340,7 +341,7 @@ const TOPIC = Object.fromEntries(TOPICS);
 const PAGE_SIZE = 30;
 const HOUR = 3600000;
 
-const OUTLETS = [
+let OUTLETS = [
 ['buenosaires','Buenos Aires Times','world','americas','Argentina','https://www.batimes.com.ar'],
 ['euractiv','Euractiv','politics','europe','Belgium','https://www.euractiv.com'],
 ['geopolitical','Geopolitical Economy Report','business','americas','Canada','https://geopoliticaleconomy.com'],
@@ -403,8 +404,8 @@ const OUTLETS = [
 ['comra','Comra (Substack)','politics','americas','United States','https://comrawire.substack.com']
 ].map(([id,name,topic,region,country,url]) => ({id,name,topic,region,country,url}));
 OUTLETS.sort((a, b) => a.name.localeCompare(b.name));
-const OUT = Object.fromEntries(OUTLETS.map(o => [o.id, o]));
-const FEED_IDS = OUTLETS.map(o => o.id);
+let OUT = Object.fromEntries(OUTLETS.map(o => [o.id, o]));
+let FEED_IDS = OUTLETS.map(o => o.id);
 
 const mq = window.matchMedia('(prefers-color-scheme: dark)');
 const LS = {
@@ -415,7 +416,7 @@ const LS = {
 const S = {
   user: null, identities: [], profile: null, devices: [], deviceId: '', feedInfo: null,
   articles: [], failed: 0, loading: true, extra: {},
-  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [], mediaSets: {}, lb: null, lbX: 0, confirmResolve: null, nrTags: [], nrCollab: [], postTags: {}, postCollab: {}, notifs: [], notifActors: {}, unread: 0, lastFeed: 0, lastNr: 0, blockNames: {}, captchaTokens: {}, captchaWidgets: {}, installPrompt: null,
+  newsroom: [], nrLikes: {}, nrComments: {}, nrLoaded: false, isAuthor: false, nrAuthors: {}, nrEdit: null, nrEditKind: null, nrQuote: null, shareOpen: null, postMenu: null, nrMedia: [], mediaSets: {}, lb: null, lbX: 0, confirmResolve: null, nrTags: [], nrCollab: [], postTags: {}, postCollab: {}, modOk: null, modKey: '', modUser: null, modRestr: [], modOutlets: [], modOutletEdit: null, modResults: [], notifs: [], notifActors: {}, unread: 0, lastFeed: 0, lastNr: 0, blockNames: {}, captchaTokens: {}, captchaWidgets: {}, installPrompt: null,
   page: 'news', arg: '', storyUrl: '', nrId: '', lastPage: 'news', outlet: null, profileId: null, prof: null, profTab: 'liked',
   limit: PAGE_SIZE, sel: null, cp: null, social: null, draft: '', replyTo: null, rdraft: '', full: {},
   gq: '', gres: null, fpop: false, sbOpen: false, posting: false, nrDraft: { body: '', media: '', src: '', name: '', kind: 'original', ref: '' },
@@ -562,6 +563,14 @@ async function confirmDanger(title, text, label) {
   return confirmStep('Are you sure?', 'This cannot be undone. Confirm to continue.', label);
 }
 function keepScroll(sel, fn) { const el = document.querySelector(sel); const top = el ? el.scrollTop : 0; fn(); const n = document.querySelector(sel); if (n) n.scrollTop = top; }
+
+async function loadOutletsDb() {
+  const { data, error } = await SB.from('outlets').select('id,name,topic,region,country,url,active').eq('active', true);
+  if (error || !data || !data.length) return;
+  OUTLETS = data.map(o => ({ id: o.id, name: o.name, topic: o.topic, region: o.region, country: o.country || '', url: o.url })).sort((a, b) => a.name.localeCompare(b.name));
+  OUT = Object.fromEntries(OUTLETS.map(o => [o.id, o]));
+  FEED_IDS = OUTLETS.map(o => o.id);
+}
 
 function oOf(a) {
   const o = OUT[a.src];
@@ -843,7 +852,7 @@ async function loadAuthorFlag() {
 }
 
 function renderTop() {
-  const titles = { tag: 'Tag', 'change-email': 'Change email', 'change-password': 'Change password', notifications: 'Notifications', compose: S.nrEdit ? 'Edit post' : (S.nrQuote ? 'Quote' : 'New post'), news: 'News', newsroom: NEWSROOM_NAME, outlets: 'Outlets', outlet: S.outlet ? oById(S.outlet).name : 'Outlet', profile: 'Profile', settings: 'Settings', privacy: 'Privacy notice', terms: 'Terms of Service', cookies: 'Cookie and tracking notice', aup: 'Acceptable use', retention: 'Retention and deletion', nr: NEWSROOM_NAME };
+  const titles = { mod: 'Moderation', tag: 'Tag', 'change-email': 'Change email', 'change-password': 'Change password', notifications: 'Notifications', compose: S.nrEdit ? 'Edit post' : (S.nrQuote ? 'Quote' : 'New post'), news: 'News', newsroom: NEWSROOM_NAME, outlets: 'Outlets', outlet: S.outlet ? oById(S.outlet).name : 'Outlet', profile: 'Profile', settings: 'Settings', privacy: 'Privacy notice', terms: 'Terms of Service', cookies: 'Cookie and tracking notice', aup: 'Acceptable use', retention: 'Retention and deletion', nr: NEWSROOM_NAME };
   const showFilters = ['news', 'outlet'].indexOf(S.page) >= 0;
   const key = S.page + '|' + (S.page === 'outlet' ? S.outlet : '') + '|' + showFilters;
   const top = document.getElementById('top');
@@ -865,6 +874,136 @@ function renderTop() {
   if (fb) fb.setAttribute('aria-expanded', S.fpop ? 'true' : 'false');
   const clr = document.getElementById('gclr');
   if (clr) clr.hidden = !S.gq;
+}
+
+async function checkAccess() {
+  try {
+    const { data } = await SB.auth.getSession();
+    const token = data && data.session ? data.session.access_token : '';
+    const r = await fetch('/api/access', { headers: token ? { Authorization: 'Bearer ' + token } : {} });
+    const j = await r.json();
+    if (j.ipBanned) return showBanPage(j.reason, true);
+    if (j.accountBanned) return showBanPage(j.reason, false);
+  } catch (e) {}
+}
+
+function showBanPage(reason, byNetwork) {
+  if (document.getElementById('banpage')) return;
+  const el = document.createElement('div');
+  el.id = 'banpage';
+  el.className = 'lb';
+  el.style.background = 'var(--bg)';
+  el.innerHTML = `<div style='position:absolute;inset:0;display:grid;place-items:center;padding:24px'><div class='mcard' style='max-width:460px'>
+    <h2>${byNetwork ? 'Access blocked' : 'Account banned'}</h2>
+    <p class='muted small' style='margin:0 0 12px'>${byNetwork ? 'Access from your network has been blocked by Tidewire.' : 'Your account has been banned by Tidewire.'}</p>
+    ${reason ? `<p style='margin:0 0 14px'><strong>Reason:</strong> ${esc(reason)}</p>` : ''}
+    <div class='row-end'><button class='btn' data-act='ban-signout'>Sign out</button></div>
+  </div></div>`;
+  document.body.appendChild(el);
+}
+
+async function loadMod() {
+  S.modOk = null;
+  S.modKey = S.arg || '';
+  renderModPage();
+  if (!S.user) { S.modOk = false; renderModPage(); return; }
+  const { data } = await SB.rpc('admin_key_ok', { p_key: S.modKey });
+  S.modOk = data === true;
+  if (S.modOk) {
+    const { data: outlets } = await SB.from('outlets').select('*').order('name');
+    S.modOutlets = outlets || [];
+  }
+  renderModPage();
+}
+
+async function modOpenUser(id) {
+  const { data: p } = await SB.from('profiles').select('id,handle,display_name,avatar_url,verified,verified_label,banned_at,ban_reason').eq('id', id).maybeSingle();
+  const { data: r } = await SB.from('restrictions').select('kind,until,reason').eq('user_id', id);
+  S.modUser = p || null;
+  S.modRestr = r || [];
+  renderModPage();
+}
+
+function modUserHtml(u) {
+  const restr = S.modRestr.map(r => `<div class='idrow'><span class='grow'>${esc(r.kind)} ${r.until ? 'until ' + esc(when(Date.parse(r.until))) : '(permanent)'}</span><button class='btn' data-act='mod-unrestrict' data-kind='${esc(r.kind)}'>Remove</button></div>`).join('') || `<p class='muted small'>No restrictions.</p>`;
+  return `<section class='sgroup'><h2>${esc(u.display_name || u.handle)} <span class='muted small'>@${esc(u.handle)}</span></h2>
+    <p class='muted small' style='margin:0 0 10px'>${u.banned_at ? 'Banned' + (u.ban_reason ? ': ' + esc(u.ban_reason) : '') : 'Active'}</p>
+    <div class='row-end' style='justify-content:flex-start'>
+      ${u.banned_at ? `<button class='btn' data-act='mod-unban' data-id='${esc(u.id)}'>Unban</button>` : `<button class='btn danger' data-act='mod-ban' data-id='${esc(u.id)}'>Ban account</button>`}
+      <button class='btn danger' data-act='mod-ban-ip' data-id='${esc(u.id)}'>Ban their IP</button>
+    </div>
+    <h2 class='sub'>Restrict activity</h2>
+    <div class='row-end' style='justify-content:flex-start;align-items:flex-end'>
+      <label class='field' style='margin:0'><span>Action</span><select id='modKind' style='height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:0 10px'><option value='post'>Post</option><option value='comment'>Comment</option><option value='like'>Like</option><option value='follow'>Follow</option><option value='bookmark'>Bookmark</option></select></label>
+      <label class='field' style='margin:0'><span>Hours (blank = permanent)</span><input id='modHours' class='inp' type='number' min='1' style='width:140px'></label>
+      <button class='btn danger' data-act='mod-restrict' data-id='${esc(u.id)}'>Restrict</button>
+    </div>
+    ${restr}
+    <h2 class='sub'>Revoke</h2>
+    <div class='row-end' style='justify-content:flex-start'>
+      <button class='btn danger' data-act='mod-revoke' data-id='${esc(u.id)}' data-field='handle'>Reset username</button>
+      <button class='btn danger' data-act='mod-revoke' data-id='${esc(u.id)}' data-field='display_name'>Reset display name</button>
+      <button class='btn danger' data-act='mod-revoke' data-id='${esc(u.id)}' data-field='avatar_url'>Remove profile picture</button>
+    </div>
+    <h2 class='sub'>Profile badge</h2>
+    <div class='row-end' style='justify-content:flex-start;align-items:flex-end'>
+      <label class='toggle' style='margin:0'><span>Verified</span><input id='modVerified' type='checkbox' ${u.verified ? 'checked' : ''}></label>
+      <label class='field' style='margin:0'><span>Label (e.g. Creator, Official account)</span><input id='modLabel' class='inp' maxlength='40' value='${esc(u.verified_label || '')}'></label>
+      <button class='btn primary' data-act='mod-badge' data-id='${esc(u.id)}'>Save badge</button>
+    </div>
+  </section>`;
+}
+
+function outletAdminHtml() {
+  const rows = S.modOutlets.map(o => `<div class='idrow'><span class='grow'>${esc(o.name)} <span class='muted small'>${esc(o.topic)} · ${esc(o.region)}${o.active ? '' : ' · removed'}</span></span><button class='btn' data-act='mod-outlet-edit' data-id='${esc(o.id)}'>Edit</button>${o.active ? `<button class='btn danger' data-act='mod-outlet-remove' data-id='${esc(o.id)}'>Remove</button>` : ''}</div>`).join('');
+  const e = S.modOutletEdit || {};
+  const sel = (id, opts, cur) => `<select id='${id}' style='height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:0 10px'>${opts.map(([v, l]) => `<option value='${v}' ${cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  return `${rows || `<p class='muted small'>No outlets.</p>`}
+    <h2 class='sub'>${e.id ? 'Edit outlet' : 'Add outlet'}</h2>
+    <label class='field'><span>ID (lowercase letters and numbers)</span><input id='oId' class='inp' value='${esc(e.id || '')}' ${e.id ? 'readonly' : ''}></label>
+    <label class='field'><span>Name</span><input id='oName' class='inp' value='${esc(e.name || '')}'></label>
+    <label class='field'><span>Topic</span>${sel('oTopic', TOPICS, e.topic || 'world')}</label>
+    <label class='field'><span>Region</span>${sel('oRegion', REGIONS, e.region || 'intl')}</label>
+    <label class='field'><span>Country</span><input id='oCountry' class='inp' value='${esc(e.country || '')}'></label>
+    <label class='field'><span>Website</span><input id='oUrl' class='inp' value='${esc(e.url || '')}' placeholder='https://...'></label>
+    <label class='field'><span>Feed address (RSS)</span><input id='oFeed' class='inp' value='${esc(e.feed_url || '')}' placeholder='https://...'></label>
+    <label class='toggle'><span>Active</span><input id='oActive' type='checkbox' ${e.active === false ? '' : 'checked'}></label>
+    <div class='row-end'><button class='btn primary' data-act='mod-outlet-save'>Save outlet</button>${e.id ? `<button class='btn' data-act='mod-outlet-new'>New outlet</button>` : ''}</div>`;
+}
+
+function renderModPage() {
+  const el = document.getElementById('modpage');
+  if (!el) return;
+  if (!S.user) { el.innerHTML = empty('Sign in to open the moderation page.', 'user'); return; }
+  if (S.modOk === null) { el.innerHTML = profileSkeletonHtml(); return; }
+  if (!S.modOk) { el.innerHTML = empty('Page not found.', 'inbox'); return; }
+  el.innerHTML = `<section class='sgroup'><h2>Find an account</h2>
+      <input id='modSearch' class='inp' placeholder='Search username or display name' autocomplete='off'>
+      <div id='modResults' style='margin-top:8px'>${S.modResults.map(a => `<div class='idrow'><span class='grow'>${esc(a.display_name || a.handle)} <span class='muted small'>@${esc(a.handle)}</span></span><button class='btn' data-act='mod-open' data-id='${esc(a.id)}'>Open</button></div>`).join('')}</div>
+    </section>
+    ${S.modUser ? modUserHtml(S.modUser) : ''}
+    <section class='sgroup'><h2>Posts and comments</h2>
+      <label class='field'><span>Reason (shown to the user)</span><input id='modReason' class='inp' maxlength='200' placeholder='e.g. spam'></label>
+      <label class='field'><span>Post ID</span><input id='modPostId' class='inp' placeholder='Paste the post ID'></label>
+      <div class='row-end' style='justify-content:flex-start'><button class='btn danger' data-act='mod-delete-post'>Delete post</button></div>
+      <label class='field'><span>Comment ID</span><input id='modCommentId' class='inp' placeholder='Paste the comment ID'></label>
+      <div class='row-end' style='justify-content:flex-start'><button class='btn danger' data-act='mod-delete-comment'>Delete comment</button></div>
+    </section>
+    <section class='sgroup'><h2>News sources (outlets)</h2>${outletAdminHtml()}</section>`;
+}
+
+let modSearchTimer = null;
+function modSearch(q) {
+  clearTimeout(modSearchTimer);
+  modSearchTimer = setTimeout(async () => {
+    const term = (q || '').replace(/[,()%*]/g, '').trim();
+    if (!term) { S.modResults = []; renderModPage(); return; }
+    const { data } = await SB.from('profiles').select('id,handle,display_name').or(`handle.ilike.%${term}%,display_name.ilike.%${term}%`).limit(8);
+    S.modResults = data || [];
+    renderModPage();
+    const i = document.getElementById('modSearch');
+    if (i) { i.value = q; i.focus(); }
+  }, 300);
 }
 
 function renderSide() {
@@ -1550,6 +1689,7 @@ function renderShell() {
   else if (S.page === 'compose') html = `<div class='narrow' id='cpage'></div>`;
   else if (S.page === 'notifications') html = `<div class='narrow' id='nbody'></div>`;
   else if (S.page === 'tag') html = `<div class='narrow' id='tagpage'></div>`;
+  else if (S.page === 'mod') html = `<div class='narrow' id='modpage'></div>`;
   else if (S.page === 'change-email' || S.page === 'change-password') html = `<div class='narrow' id='accpage'></div>`;
   else if (S.page === 'outlet') html = `<div class='narrow' id='obody'></div><div id='list' class='list'></div>`;
   else if (S.page === 'outlets') html = `<div id='list' class='list'></div>`;
@@ -1564,6 +1704,7 @@ function renderShell() {
   if (S.page === 'compose') document.getElementById('cpage').innerHTML = composePageHtml();
   if (S.page === 'notifications') renderNotifications();
   if (S.page === 'tag') document.getElementById('tagpage').innerHTML = tagPageHtml();
+  if (S.page === 'mod') renderModPage();
   if (S.page === 'change-email') { document.getElementById('accpage').innerHTML = wrapBack('Account security') + changeEmailHtml(); mountAllCaptchas(); }
   if (S.page === 'change-password') { document.getElementById('accpage').innerHTML = wrapBack('Account security') + changePasswordHtml(); mountAllCaptchas(); }
   if (S.page === 'settings') renderSettingsBody();
@@ -2124,7 +2265,7 @@ const NOTIF_TEXT = { collab: 'invited you to collaborate on a post', like: 'like
 
 async function loadNotifications() {
   if (!S.user) { S.notifs = []; S.unread = 0; renderSide(); return; }
-  const { data } = await SB.from('notifications').select('id,kind,actor_id,post_id,read_at,created_at').eq('recipient_id', S.user.id).order('created_at', { ascending: false }).limit(100);
+  const { data } = await SB.from('notifications').select('id,kind,actor_id,post_id,read_at,created_at,message').eq('recipient_id', S.user.id).order('created_at', { ascending: false }).limit(100);
   S.notifs = data || [];
   S.notifActors = await profilesFor(S.notifs.map(n => n.actor_id).filter(Boolean));
   S.unread = S.notifs.filter(n => !n.read_at && notifOn(n.kind)).length;
@@ -2173,7 +2314,7 @@ function notifHtml(n) {
   const actions = n.kind === 'collab' && n.post_id
     ? `<div class='row-end' style='justify-content:flex-start;margin-top:8px'><button class='btn primary' data-act='collab-accept' data-post='${esc(n.post_id)}'>Accept</button><button class='btn' data-act='collab-decline' data-post='${esc(n.post_id)}'>Decline</button></div>`
     : '';
-  const inner = `<div style='display:flex;gap:12px;align-items:center;min-width:0'>${a ? avatarHtml(a, 'av round') : ''}<div style='min-width:0;flex:1'><div><strong>${esc(name)}</strong> ${esc(NOTIF_TEXT[n.kind] || '')}</div><div class='muted small'>${esc(ago(Date.parse(n.created_at)))}</div></div>${unread ? "<span class='udot'></span>" : ''}</div>${actions}`;
+  const inner = `<div style='display:flex;gap:12px;align-items:center;min-width:0'>${a ? avatarHtml(a, 'av round') : ''}<div style='min-width:0;flex:1'><div>${n.kind === 'mod' ? esc(n.message || 'Tidewire updated your account.') : `<strong>${esc(name)}</strong> ${esc(NOTIF_TEXT[n.kind] || '')}`}</div><div class='muted small'>${esc(ago(Date.parse(n.created_at)))}</div></div>${unread ? "<span class='udot'></span>" : ''}</div>${actions}`;
   const style = `padding:14px;${unread ? 'background:var(--accent-soft);' : ''}${clickable ? '' : 'cursor:default;'}`;
   return clickable
     ? `<div class='card' role='link' tabindex='0' data-act='notif-open' data-id='${esc(n.post_id)}' style='${style}'>${inner}</div>`
@@ -2332,6 +2473,90 @@ async function act(el) {
       hideMentions();
       break;
     }
+    case 'mod-open': await modOpenUser(el.dataset.id); break;
+    case 'mod-ban': {
+      if (!(await confirmDanger('Ban account', 'The account cannot use Tidewire until unbanned. The user sees the reason.', 'Ban account'))) break;
+      const { error } = await SB.rpc('mod_ban', { p_user: el.dataset.id, p_reason: (document.getElementById('modReason') || { value: '' }).value.trim() || 'Not stated' });
+      if (error) return toast(error.message);
+      await modOpenUser(el.dataset.id); toast('Account banned'); break;
+    }
+    case 'mod-unban': {
+      const { error } = await SB.rpc('mod_unban', { p_user: el.dataset.id });
+      if (error) return toast(error.message);
+      await modOpenUser(el.dataset.id); toast('Account unbanned'); break;
+    }
+    case 'mod-ban-ip': {
+      if (!(await confirmDanger('Ban IP address', 'Everyone on the last known network of this account will be blocked from Tidewire.', 'Ban IP'))) break;
+      const { data, error } = await SB.rpc('mod_ban_ip', { p_user: el.dataset.id, p_reason: (document.getElementById('modReason') || { value: '' }).value.trim() || 'Not stated' });
+      if (error) return toast(error.message);
+      toast(data ? 'IP banned (' + data + ')' : 'No IP recorded for this account yet');
+      break;
+    }
+    case 'mod-restrict': {
+      const hours = (document.getElementById('modHours') || { value: '' }).value.trim();
+      const kind = (document.getElementById('modKind') || { value: 'post' }).value;
+      if (!(await confirmDanger('Restrict activity', 'This limits what the account can do. Remove the restriction later from this page.', 'Restrict'))) break;
+      const { error } = await SB.rpc('mod_restrict', { p_user: el.dataset.id, p_kind: kind, p_hours: hours ? Number(hours) : null, p_reason: (document.getElementById('modReason') || { value: '' }).value.trim() || 'Not stated' });
+      if (error) return toast(error.message);
+      await modOpenUser(el.dataset.id); toast('Restriction added'); break;
+    }
+    case 'mod-unrestrict': {
+      const { error } = await SB.rpc('mod_unrestrict', { p_user: S.modUser.id, p_kind: el.dataset.kind });
+      if (error) return toast(error.message);
+      await modOpenUser(S.modUser.id); toast('Restriction removed'); break;
+    }
+    case 'mod-revoke': {
+      const field = el.dataset.field;
+      if (!(await confirmDanger('Reset ' + field.replace('_', ' '), 'The current value is replaced and the user cannot change it again.', 'Reset'))) break;
+      const { error } = await SB.rpc('mod_revoke_field', { p_user: el.dataset.id, p_field: field });
+      if (error) return toast(error.message);
+      await modOpenUser(el.dataset.id); toast('Done'); break;
+    }
+    case 'mod-badge': {
+      const verified = (document.getElementById('modVerified') || { checked: false }).checked;
+      const label = (document.getElementById('modLabel') || { value: '' }).value.trim();
+      const { error } = await SB.rpc('mod_set_badge', { p_user: el.dataset.id, p_verified: verified, p_label: label });
+      if (error) return toast(error.message);
+      await modOpenUser(el.dataset.id); toast('Badge saved'); break;
+    }
+    case 'mod-delete-post': {
+      const id = (document.getElementById('modPostId') || { value: '' }).value.trim();
+      if (!id) return toast('Paste a post ID first.');
+      if (!(await confirmDanger('Delete post', 'The post is removed for everyone and the author is notified.', 'Delete post'))) break;
+      const { error } = await SB.rpc('mod_delete_post', { p_post: id, p_reason: (document.getElementById('modReason') || { value: '' }).value.trim() || 'Not stated' });
+      if (error) return toast(error.message);
+      toast('Post deleted'); break;
+    }
+    case 'mod-delete-comment': {
+      const id = (document.getElementById('modCommentId') || { value: '' }).value.trim();
+      if (!id) return toast('Paste a comment ID first.');
+      if (!(await confirmDanger('Delete comment', 'The comment is removed and the author is notified.', 'Delete comment'))) break;
+      const { error } = await SB.rpc('mod_delete_comment', { p_comment: id, p_reason: (document.getElementById('modReason') || { value: '' }).value.trim() || 'Not stated' });
+      if (error) return toast(error.message);
+      toast('Comment deleted'); break;
+    }
+    case 'mod-outlet-edit': { S.modOutletEdit = S.modOutlets.find(o => o.id === el.dataset.id) || null; break; }
+    case 'mod-outlet-new': { S.modOutletEdit = null; break; }
+    case 'mod-outlet-remove': {
+      const o = S.modOutlets.find(x => x.id === el.dataset.id);
+      if (!o) break;
+      if (!(await confirmDanger('Remove outlet', o.name + ' will stop appearing in News.', 'Remove'))) break;
+      const { error } = await SB.rpc('mod_outlet_save', { p_id: o.id, p_name: o.name, p_topic: o.topic, p_region: o.region, p_country: o.country, p_url: o.url, p_feed: o.feed_url, p_active: false });
+      if (error) return toast(error.message);
+      const { data: outlets } = await SB.from('outlets').select('*').order('name'); S.modOutlets = outlets || []; toast('Outlet removed'); break;
+    }
+    case 'mod-outlet-save': {
+      const v = id => (document.getElementById(id) || { value: '' }).value.trim();
+      const active = (document.getElementById('oActive') || { checked: true }).checked;
+      const payload = { p_id: v('oId').toLowerCase(), p_name: v('oName'), p_topic: v('oTopic'), p_region: v('oRegion'), p_country: v('oCountry'), p_url: v('oUrl'), p_feed: v('oFeed'), p_active: active };
+      if (!payload.p_id || !payload.p_name || !payload.p_url || !payload.p_feed) return toast('ID, name, website and feed address are required.');
+      if (!(await confirmDanger('Save outlet', 'News will use this feed address from now on.', 'Save'))) break;
+      const { error } = await SB.rpc('mod_outlet_save', payload);
+      if (error) return toast(error.message);
+      const { data: outlets } = await SB.from('outlets').select('*').order('name'); S.modOutlets = outlets || [];
+      S.modOutletEdit = null; toast('Outlet saved'); break;
+    }
+    case 'ban-signout': await SB.auth.signOut(); location.reload(); break;
     case 'confirm-yes': { const r = S.confirmResolve; S.confirmResolve = null; closeModal(); if (r) r(true); break; }
     case 'confirm-no': { const r = S.confirmResolve; S.confirmResolve = null; closeModal(); if (r) r(false); break; }
     case 'media-open': openLightbox(S.mediaSets[el.dataset.key] || [], Number(el.dataset.i)); break;
@@ -2637,6 +2862,7 @@ document.addEventListener('input', e => {
   if (t.id === 'nrbody') { S.nrDraft.body = t.value; const c = t.parentElement.querySelector('.count'); if (c) c.textContent = t.value.length + '/2000 \u00b7 Ctrl+Enter to post'; }
   if (t.id === 'nrbody' || t.id === 'cbody' || t.id === 'rbody') mentionInput(t);
   if (t.id === 'nrtag') tagInput(t.value);
+  if (t.id === 'modSearch') modSearch(t.value);
   if (t.id === 'nrcollab') searchCollab(t.value);
   if (t.id === 'outletSearch') renderOutletResults(t.value);
   if (t.id === 'creatorSearch') searchCreators(t.value);
@@ -2705,7 +2931,7 @@ function route() {
   const pageChanged = page !== S.page || arg !== S.arg || !!S.storyUrl || !!S.nrId;
   if (pageChanged) S.lastPage = (S.storyUrl || S.nrId) ? S.lastPage : (S.page + (S.arg ? '/' + encodeURIComponent(S.arg) : ''));
   S.storyUrl = ''; S.nrId = '';
-  S.page = ['news', 'newsroom', 'notifications', 'tag', 'change-email', 'change-password', 'outlets', 'outlet', 'profile', 'settings', 'privacy', 'terms', 'cookies', 'aup', 'retention'].indexOf(page) >= 0 ? page : 'news';
+  S.page = ['news', 'newsroom', 'notifications', 'tag', 'mod', 'change-email', 'change-password', 'outlets', 'outlet', 'profile', 'settings', 'privacy', 'terms', 'cookies', 'aup', 'retention'].indexOf(page) >= 0 ? page : 'news';
   S.arg = arg;
   S.outlet = S.page === 'outlet' ? arg : null;
   S.profileId = S.page === 'profile' ? (arg || 'me') : null;
@@ -2715,6 +2941,7 @@ function route() {
   if (S.page === 'profile') loadProfile(S.profileId);
   if (S.page === 'settings') loadSettings();
   if (S.page === 'tag' && !S.nrLoaded) loadNewsroom();
+  if (S.page === 'mod' && S.modOk === null) loadMod();
   if (S.page === 'newsroom' && (!S.nrLoaded || Date.now() - S.lastNr > 30000)) loadNewsroom();
   if (S.page === 'news' && Date.now() - S.lastFeed > 60000) loadFeeds();
   if (S.page === 'notifications') loadNotifications().then(() => markNotifsRead());
@@ -2742,6 +2969,8 @@ const qs = new URLSearchParams(location.search);
 if (qs.get('s')) location.hash = storyHash(qs.get('s'));
 if (qs.get('n')) location.hash = nrHash(qs.get('n'));
 try {
+  checkAccess();
+  loadOutletsDb().then(() => render());
   route();
   loadFeeds();
   loadNewsroom();
