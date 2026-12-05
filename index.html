@@ -1876,15 +1876,19 @@ async function acceptGate() {
 }
 
 function openAuth() {
+  const curEmail = document.getElementById('authEmail');
+  const curPass = document.getElementById('authPass');
+  if (curEmail || curPass) S.authDraft = { email: curEmail ? curEmail.value : (S.authDraft || {}).email || '', password: curPass ? curPass.value : (S.authDraft || {}).password || '' };
+  const draft = S.authDraft || { email: '', password: '' };
   const login = S.authMode !== 'signup';
   modal(`<div class='mcard'>
     <h2>${login ? 'Sign in' : 'Create account'}</h2>
     <p class='muted small' style='margin:0 0 14px'>${login ? 'Use your email address and password.' : 'Use an email address and a password of at least 8 characters.'}</p>
     <form id='authForm' method='post' action='#' autocomplete='on'>
-      <label class='field'><span>Email</span><input id='authEmail' name='email' type='email' inputmode='email' autocomplete='username' required></label>
+      <label class='field'><span>Email</span><input id='authEmail' name='email' type='email' inputmode='email' autocomplete='username' value='${esc(draft.email)}' required></label>
       <label class='field'><span>Password</span>
         <span style='position:relative;display:block'>
-          <input id='authPass' name='password' type='password' minlength='8' autocomplete='${login ? 'current-password' : 'new-password'}' required style='padding-right:44px'>
+          <input id='authPass' name='password' type='password' minlength='8' value='${esc(draft.password)}' autocomplete='${login ? 'current-password' : 'new-password'}' required style='padding-right:44px'>
           <button type='button' data-act='auth-peek' aria-label='Show password' title='Show password' style='position:absolute;right:4px;top:50%;transform:translateY(-50%);height:32px;width:36px;border:0;background:none;color:var(--muted);display:grid;place-items:center;padding:0'>${ic('eye')}</button>
         </span>
       </label>
@@ -1959,6 +1963,15 @@ async function setNewPassword() {
   toast('Password saved');
 }
 
+function showSignupConfirm(email) {
+  modal(`<div class='mcard'>
+    <h2>Check your email</h2>
+    <p class='muted small' style='margin:0 0 10px'>We sent a confirmation link to <strong>${esc(email)}</strong>. Open it, then come back here and sign in.</p>
+    <p class='muted small' style='margin:0 0 14px'>It can take a few minutes. Check spam too.</p>
+    <div class='row-end'><button class='btn' data-act='auth-resend' data-email='${esc(email)}'>Resend email</button><button class='btn primary' data-act='auth-to-login'>I have confirmed, sign in</button></div>
+  </div>`);
+}
+
 async function authSubmit() {
   const email = (document.getElementById('authEmail').value || '').trim();
   const password = document.getElementById('authPass').value || '';
@@ -1969,8 +1982,10 @@ async function authSubmit() {
     if (!captchaToken) return toast('Complete the security check first.');
     const { data, error } = await SB.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname, captchaToken } });
     if (error) return toast(error.message);
-    closeModal();
-    toast(data.session ? 'Account created' : 'Check your email to confirm your account');
+    if (data.session) { closeModal(); toast('Account created'); return; }
+    S.authDraft = { email, password: '' };
+    showSignupConfirm(email);
+    return;
   } else {
     const captchaToken = takeCaptcha('captchaAuth');
     if (!captchaToken) return toast('Complete the security check first.');
@@ -2810,6 +2825,12 @@ async function act(el) {
     }
     case 'auth-mode': S.authMode = S.authMode === 'signup' ? 'login' : 'signup'; openAuth(); break;
     case 'auth-submit': await authSubmit(); break;
+    case 'auth-resend': {
+      const { error } = await SB.auth.resend({ type: 'signup', email: el.dataset.email });
+      toast(error ? error.message : 'Confirmation email sent');
+      break;
+    }
+    case 'auth-to-login': { S.authMode = 'login'; openAuth(); break; }
     case 'auth-forgot': openRecovery(); break;
     case 'recover-submit': await recoverSubmit(); break;
     case 'gen-recovery': await generateRecoveryCode(); break;
@@ -3157,6 +3178,12 @@ const qs = new URLSearchParams(location.search);
 if (qs.get('s')) location.hash = storyHash(qs.get('s'));
 if (qs.get('n')) location.hash = nrHash(qs.get('n'));
 try {
+  if (/access_token=|type=signup/.test(location.hash)) {
+    setTimeout(async () => {
+      const { data: sess } = await SB.auth.getSession();
+      toast(sess && sess.session ? 'Email confirmed. You are signed in.' : 'Email confirmed. Sign in on this device to continue.');
+    }, 1500);
+  }
   checkAccess();
   loadCategories().then(() => loadOutletsDb()).then(() => render());
   route();
