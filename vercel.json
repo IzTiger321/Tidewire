@@ -1,0 +1,8 @@
+{
+  "crons": [
+    { "path": "/api/sync-blocklists", "schedule": "0 3 * * *" }
+  ],
+  "functions": {
+    "api/sync-blocklists.js": { "maxDuration": 60 }
+  }
+}
